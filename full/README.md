@@ -1,0 +1,106 @@
+# 婚恋介绍所游戏 · 完整版（full）
+
+这是 Cupid 项目的**完整版**源码快照：一款像素 / 动漫风婚恋介绍所经营游戏，
+原本作为 Muse 的 TypeScript Space 运行。仓库里另有桌面侧边栏版，两版独立存档、互不影响；
+本目录只包含完整版。
+
+## 玩法概览
+
+- 每天有有限的接待时段，在聊天打听、劝说、安排介绍、领取回访之间分配
+- 客户有六维契合度与硬条件（收入、家庭、婚恋观、雷区等），信息靠话题打听逐步揭示，
+  同一天连问同一客户代价递增；未打听的信息只显示区间
+- 约会可选场子、话题、礼物与套餐，并有开场话题 / 中途插曲 / 收尾助攻三阶段决策，
+  失败可挽回一次；客户会记住失败原因，下次同类短板更敏感，可道歉补偿或优先换人再约
+- 每日目标三选一、红娘四项主动技能（火眼金睛 / 金牌话术 / 月老显灵 / 安抚人心）、
+  限时委托与委托谈判（议价 / 加急 / 婉拒）、三档收费、雇员工并每日指派岗位、
+  投广告、活动日、竞对挖人
+- 介绍成功赚金币与口碑，店面从街边小店升级到月老殿；情侣有满月 / 半年 / 一年回访，
+  期间可送礼、安排约会、劝架干预结局
+- 彩蛋：同性高义气组合可结拜为铁哥们 / 铁姐们（不计入牵线成功），另有店面装修、
+  公益捐赠等后期金币去处；存档自动保存，旧存档兼容
+
+人物为扁平赛璐璐风 2D 动漫立绘（非写实）：18 位年轻女性 + 18 位年轻男性 +
+4 位成熟女性 + 4 位成熟男性，共 44 张，见 `client/src/assets/portraits/`。
+
+## 目录结构
+
+```
+full/
+├── client/
+│   ├── index.html          # 入口页面
+│   ├── build.mjs           # 客户端打包（委托给 @hatch/space-sdk/build）
+│   ├── tsconfig.json
+│   └── src/
+│       ├── App.tsx         # 全部前端 UI 与场景动画
+│       ├── api.ts          # 类型化 RPC 客户端（类型来自 server/src/actions.ts）
+│       ├── avatar.tsx      # 像素小人绘制
+│       ├── main.tsx        # React 入口
+│       ├── theme.css       # 主题与样式
+│       ├── globals.d.ts
+│       └── assets/portraits/   # 44 张动漫立绘（webp）
+├── server/
+│   ├── tsconfig.json
+│   └── src/
+│       ├── actions.ts      # 服务端 actions：存档读写 + 每个玩法操作的入口
+│       ├── game.ts         # 核心游戏逻辑（纯函数，作用于 JSON 游戏状态）
+│       └── schema.ts       # Drizzle 表结构（单行存档表 game_saves）
+├── drizzle/                # SQLite 迁移 SQL 与 journal
+├── package.json / bun.lock / bunfig.toml / tsconfig.base.json
+├── space.json              # Muse Space 元数据（名称、入口、运行时）
+├── DATA-PLAN.md            # 素材来源说明
+├── AGENTS.md               # 在 Muse 里维护本项目的说明
+└── icon.webp               # 应用图标
+```
+
+存档是单个 JSON 状态，存在 SQLite 的 `game_saves` 表里（见 `server/src/schema.ts`
+与 `drizzle/` 迁移）；本快照不包含任何数据库或存档数据，首次运行会开新局。
+
+## 本地运行
+
+### 前提（重要）
+
+本项目依赖 Muse 的 Space SDK `@hatch/space-sdk`。`package.json` 里它写的是
+Muse 运行环境内的本地路径：
+
+```json
+"@hatch/space-sdk": "file:/opt/hatch/skills/spaces/ts-runtime/dist/space-sdk.tgz"
+```
+
+这个包不在公开 npm 上，所以在普通电脑上直接 `bun install` 会在这一步失败。
+其余依赖（React 19、TanStack Query、Drizzle ORM、Zod、Tailwind CSS 4 等）都是公开包，
+版本锁定在 `package.json` 与 `bun.lock` 里；包管理器为 Bun（`packageManager: bun@1.3.10`）。
+
+### 在 Muse 环境里运行 / 构建
+
+把本目录放回 Muse 的 TypeScript Space 里后：
+
+```bash
+bun install          # 安装依赖（含本地的 @hatch/space-sdk）
+bun run typecheck    # 前后端类型检查（strict）
+bun run build        # 构建服务端 actions 与客户端 bundle
+```
+
+构建产物分别输出到 `server/dist/` 与 `client/dist/`（入口 `client/dist/index.html`，
+与 `space.json` 的 `entry` 一致）。日常游玩直接在 Muse 里打开这个 Space 即可，
+不需要手动构建。
+
+### 脱离 Muse 二次开发
+
+游戏逻辑本身几乎不依赖平台，移植主要替换 SDK 这一层：
+
+1. `server/src/game.ts` 只从 `@hatch/space-sdk` 引入了 `z`，换成公开的 `zod` 即可独立使用；
+   全部玩法规则都是作用于 JSON 状态的纯函数。
+2. `server/src/actions.ts` 里的 `defineAction` / `ctx.db` / `ctx.invalidateQueries`
+   需要换成自己的 HTTP 路由与数据库访问；表结构在 `server/src/schema.ts`，
+   迁移在 `drizzle/`，可用任意 SQLite + Drizzle 环境执行。
+3. 前端 `client/src/api.ts` 的 `createActionClient`、`main.tsx` 的 `spaceQueryClient`、
+   `App.tsx` 的 `OneScreen` 来自 `@hatch/space-sdk/client`，需要换成自己的
+   fetch 封装、TanStack Query 的 `QueryClient` 和普通全屏布局容器。
+4. `client/build.mjs` 委托 SDK 打包，脱离 Muse 时换成 Vite / Bun.build 等常规前端构建，
+   入口为 `client/index.html` + `client/src/main.tsx`。
+
+## 快照说明
+
+本快照只包含源码与在用素材，不包含：`node_modules/`、构建产物（`client/dist/`、
+`server/dist/`、`.tsbuildinfo*`）、数据库与存档（`app.db*`）、审计截图、
+立绘的原始生成图与已被替换的旧版备份，以及任何密钥或凭据。

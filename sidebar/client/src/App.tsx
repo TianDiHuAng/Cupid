@@ -1,0 +1,995 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
+import { api } from "./api";
+import { portraitSrc } from "./portraits";
+import { ShopScene } from "./scene";
+import {
+  FOLLOWUP_DAYS, FOLLOWUP_LABELS, LEVELS, VENUES,
+  type ActionResult, type Client, type Envelope, type GameState, type PairInfo, type ViewMode,
+} from "./types";
+
+const MODES: { id: ViewMode; label: string; icon: string }[] = [
+  { id: "mini", label: "迷你条", icon: "▬" },
+  { id: "side", label: "侧边栏", icon: "▥" },
+  { id: "wide", label: "展开", icon: "▦" },
+];
+
+function beep(kind: "good" | "bad" | "click") {
+  try {
+    if (localStorage.getItem("sidebar-sound") === "off") return;
+    const ctx = new AudioContext();
+    const notes = kind === "good" ? [660, 880, 1100] : kind === "bad" ? [320, 240] : [520];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = freq;
+      osc.type = "sine";
+      gain.gain.setValueAtTime(0.06, ctx.currentTime + i * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.09 + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.09);
+      osc.stop(ctx.currentTime + i * 0.09 + 0.2);
+    });
+  } catch { /* audio unavailable */ }
+}
+
+function Bar({ value, color }: { value: number; color: string }) {
+  return (
+    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+      <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(0, Math.min(100, value))}%`, background: color }} />
+    </div>
+  );
+}
+
+function dimColor(score: number): string {
+  return score >= 75 ? "var(--sage)" : score >= 55 ? "var(--gold)" : "var(--accent)";
+}
+
+export function App() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["game"],
+    queryFn: async () => (await api.getState({})) as unknown as Envelope,
+  });
+  const [mode, setMode] = useState<ViewMode>(() => {
+    const saved = typeof localStorage !== "undefined" ? localStorage.getItem("sidebar-mode") : null;
+    return saved === "mini" || saved === "wide" ? saved : "side";
+  });
+  const modeInit = useRef(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [venue, setVenue] = useState("cafe");
+  const [tab, setTab] = useState<"shop" | "couples" | "manage">("shop");
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [resultModal, setResultModal] = useState<ActionResult | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [catHappy, setCatHappy] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => localStorage.getItem("sidebar-sound") !== "off");
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [sortBy, setSortBy] = useState<"arrive" | "patience" | "trust">("arrive");
+
+  const data = query.data;
+  const state: GameState | undefined = data?.state;
+
+  useEffect(() => {
+    if (state && !modeInit.current) {
+      modeInit.current = true;
+      if (!localStorage.getItem("sidebar-mode")) setMode(state.viewMode);
+    }
+  }, [state]);
+
+  // prune selection when clients leave / match away
+  useEffect(() => {
+    if (!state) return;
+    setSelected((prev) => prev.filter((id) => state.clients.some((c) => c.id === id)));
+  }, [state]);
+
+  const applyResult = (env: Envelope) => {
+    queryClient.setQueryData(["game"], env);
+    const r = env.result;
+    if (!r || !r.title) return;
+    if (["match", "match-fail", "buddy", "buddy-fail", "followup", "followup-bad", "buddy-followup", "buddy-followup-bad", "upgrade"].includes(r.kind)) {
+      setResultModal(r);
+      beep(r.tone === "good" ? "good" : r.tone === "bad" ? "bad" : "click");
+      if (r.kind === "match" || r.kind === "buddy") setSelected([]);
+    } else {
+      setToast(`${r.title}${r.body ? `：${r.body}` : ""}`);
+      beep(r.tone === "good" ? "good" : r.tone === "bad" ? "bad" : "click");
+      setTimeout(() => setToast(null), 4200);
+    }
+  };
+
+  const mutation = useMutation({
+    mutationFn: async (call: () => Promise<unknown>) => (await call()) as Envelope,
+    onSuccess: applyResult,
+    onError: () => {
+      setToast("操作没成功，再试一次吧");
+      setTimeout(() => setToast(null), 3000);
+    },
+  });
+  const busy = mutation.isPending;
+  const act = (call: () => Promise<unknown>) => { if (!busy) mutation.mutate(call); };
+
+  const switchMode = (next: ViewMode) => {
+    setMode(next);
+    localStorage.setItem("sidebar-mode", next);
+    beep("click");
+    void api.setViewMode({ mode: next }).catch(() => undefined);
+  };
+
+  const toggleSelect = (id: string) => {
+    beep("click");
+    setSelected((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1] as string, id];
+      return [...prev, id];
+    });
+  };
+
+  const pair: PairInfo | undefined = useMemo(() => {
+    if (!data || selected.length !== 2) return undefined;
+    return data.pairs.find(
+      (p) => (p.aId === selected[0] && p.bId === selected[1]) || (p.aId === selected[1] && p.bId === selected[0]),
+    );
+  }, [data, selected]);
+
+  const bestPair: PairInfo | undefined = useMemo(() => {
+    if (!data) return undefined;
+    return [...data.pairs].filter((p) => !p.sameSex).sort((x, y) => y.compat - x.compat)[0];
+  }, [data]);
+
+  if (query.isPending || !state || !data) {
+    return (
+      <div className="flex min-h-[240px] items-center justify-center text-sm text-[var(--dim)]">
+        正在开店门…
+      </div>
+    );
+  }
+  if (query.error) {
+    return (
+      <div className="p-6 text-center text-sm">
+        <p>小店没开起来。</p>
+        <button type="button" className="mt-3 rounded-full bg-[var(--accent)] px-4 py-2 text-white" onClick={() => query.refetch()}>
+          再试一次
+        </button>
+      </div>
+    );
+  }
+
+  const level = LEVELS[state.level] ?? LEVELS[0]!;
+  const nextLevel = LEVELS[state.level + 1];
+  const dueCouples = state.couples.filter(
+    (c) => c.status !== "broken" && FOLLOWUP_DAYS[c.stage] !== undefined && state.day - c.startDay >= (FOLLOWUP_DAYS[c.stage] ?? 0),
+  );
+  const dueBuddies = state.buddies.filter(
+    (b) => b.status !== "drifted" && FOLLOWUP_DAYS[b.stage] !== undefined && state.day - b.startDay >= (FOLLOWUP_DAYS[b.stage] ?? 0),
+  );
+  const detail = detailId ? state.clients.find((c) => c.id === detailId) : undefined;
+  const sortedClients = [...state.clients].sort((a, b) =>
+    sortBy === "patience" ? a.patience - b.patience : sortBy === "trust" ? b.trust - a.trust : a.arrivedDay - b.arrivedDay,
+  );
+  const venueInfo = VENUES.find((v) => v.id === venue) ?? VENUES[0]!;
+
+  const petCat = () => {
+    setCatHappy(true);
+    setTimeout(() => setCatHappy(false), 1200);
+    act(() => api.petCat({}));
+  };
+
+  const header = (
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="font-sign text-[15px] font-bold leading-tight">❤ {level.name}</p>
+        <p className="shrink-0 text-xs text-[var(--dim)]">第 {state.day} 天 · 时段 {"●".repeat(state.slots)}{"○".repeat(Math.max(0, 4 - state.slots))}</p>
+      </div>
+      <p className="mt-0.5 text-xs text-[var(--dim)]">🪙 {state.coins} 金币 · 口碑 {state.reputation} · 情侣 {state.stats.matched} 对</p>
+      <div className="mt-2 flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label="形态切换">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            aria-label={`切换到${m.label}`}
+            aria-pressed={mode === m.id}
+            onClick={() => switchMode(m.id)}
+            className={`flex-1 rounded-full px-2 py-1.5 text-xs transition-all ${
+              mode === m.id ? "bg-[var(--accent)] font-bold text-white shadow" : "text-[var(--dim)]"
+            }`}
+          >
+            {m.icon} {m.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const goalCard = (
+    <section aria-label="每日目标" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+      {state.goalChoices ? (
+        <>
+          <p className="text-sm font-bold">☀️ 今日目标三选一</p>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {state.goalChoices.map((g, i) => (
+              <button
+                key={g.kind}
+                type="button"
+                disabled={busy}
+                onClick={() => act(() => api.chooseGoal({ index: i }))}
+                className="flex items-center justify-between rounded-xl bg-[var(--surface-2)] px-3 py-2 text-left text-sm transition hover:ring-2 hover:ring-[var(--accent)]"
+              >
+                <span>{g.label}</span>
+                <span className="shrink-0 text-xs text-[var(--dim)]">奖 🪙{g.rewardCoins} 口碑+{g.rewardRep}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : state.goal ? (
+        <>
+          <div className="flex items-center justify-between text-sm">
+            <span className="font-bold">🎯 {state.goal.label}</span>
+            <span className="text-xs text-[var(--dim)]">
+              {state.goal.claimed ? "已达成 ✓" : `${Math.min(state.goal.progress, state.goal.target)}/${state.goal.target}`}
+            </span>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <Bar value={(state.goal.progress / state.goal.target) * 100} color="var(--accent)" />
+            <span className="text-xs text-[var(--dim)]">奖 🪙{state.goal.rewardCoins}</span>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+
+  const pairPanel = (
+    <section aria-label="配对面板" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+      {selected.length < 2 || !pair ? (
+        <div className="text-center">
+          <p className="text-sm font-bold">🧵 点两位客户，牵起红线</p>
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            {selected.length === 1
+              ? `已选 ${state.clients.find((c) => c.id === selected[0])?.name ?? ""}，再选一位`
+              : "在场景或卡片里点选，介绍花 1 个时段"}
+          </p>
+          {bestPair && (
+            <button
+              type="button"
+              className="mt-2.5 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-sm font-bold text-[var(--accent)]"
+              onClick={() => setSelected([bestPair.aId, bestPair.bId])}
+            >
+              🔮 月老提示：最合拍的一对（{bestPair.compat} 分）
+            </button>
+          )}
+        </div>
+      ) : (
+        <PairDetail
+          state={state}
+          pair={pair}
+          venue={venue}
+          setVenue={setVenue}
+          busy={busy}
+          onIntroduce={() => act(() => api.introduce({ aId: pair.aId, bId: pair.bId, venueId: venue }))}
+          onClear={() => setSelected([])}
+        />
+      )}
+      <div className="mt-3 flex gap-2 border-t border-dashed border-[var(--border)] pt-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => act(() => api.advanceDay({ days: 1 }))}
+          className="flex-1 rounded-full bg-[var(--wood)] py-2 text-sm font-bold text-white shadow-sm transition active:scale-[0.98]"
+        >
+          🌙 推进一天
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => act(() => api.advanceDay({ days: 7 }))}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-sm"
+          aria-label="推进七天"
+        >
+          +7天
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => act(() => api.advanceDay({ days: 30 }))}
+          className="rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2 text-sm"
+          aria-label="推进三十天"
+        >
+          +30天
+        </button>
+      </div>
+      {state.slots === 0 && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">今天时段用完啦，推进一天继续接待</p>}
+    </section>
+  );
+
+  const clientGrid = (
+    <section aria-label="客户列表">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-sm font-bold">
+          店里客户 {state.clients.length}/{level.capacity}
+          <span className="ml-1.5 font-normal text-[var(--dim)]">
+            ♀{state.clients.filter((c) => c.gender === "f").length} ♂{state.clients.filter((c) => c.gender === "m").length}
+          </span>
+        </h2>
+        <div className="flex gap-1 text-xs" role="group" aria-label="客户排序">
+          {([["arrive", "到店"], ["patience", "耐心"], ["trust", "信任"]] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={sortBy === key}
+              onClick={() => setSortBy(key)}
+              className={`rounded-full px-2 py-0.5 ${sortBy === key ? "bg-[var(--accent)] font-bold text-white" : "bg-[var(--surface)] text-[var(--dim)]"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className={`grid gap-2 ${mode === "wide" ? "grid-cols-3 xl:grid-cols-4" : "grid-cols-2"}`}>
+        {sortedClients.map((c) => (
+          <ClientCard
+            key={c.id}
+            client={c}
+            selected={selected.includes(c.id)}
+            busy={busy}
+            slots={state.slots}
+            onSelect={() => toggleSelect(c.id)}
+            onDetail={() => setDetailId(c.id)}
+            onTalk={() => act(() => api.talkClient({ clientId: c.id }))}
+          />
+        ))}
+      </div>
+      {state.clients.length === 0 && (
+        <p className="rounded-2xl border border-dashed border-[var(--border)] p-4 text-center text-sm text-[var(--dim)]">
+          店里没人啦，推进一天等新客进门。
+        </p>
+      )}
+    </section>
+  );
+
+  const couplesTab = (
+    <div className="flex flex-col gap-3">
+      {(dueCouples.length > 0 || dueBuddies.length > 0) && (
+        <p className="rounded-2xl bg-[var(--accent-soft)] px-3 py-2 text-sm font-bold text-[var(--accent)]">
+          🔔 {dueCouples.length + dueBuddies.length} 个回访到期，点下面领取
+        </p>
+      )}
+      <section aria-label="情侣档案">
+        <h2 className="mb-2 text-sm font-bold">💑 情侣档案（{state.couples.length}）</h2>
+        {state.couples.length === 0 && <p className="text-sm text-[var(--dim)]">还没有牵成的情侣，去店面牵第一对吧。</p>}
+        <div className={`grid gap-2 ${mode === "wide" ? "grid-cols-2" : "grid-cols-1"}`}>
+          {state.couples.map((c) => {
+            const due = c.status !== "broken" && FOLLOWUP_DAYS[c.stage] !== undefined && state.day - c.startDay >= (FOLLOWUP_DAYS[c.stage] ?? 0);
+            const nextIn = FOLLOWUP_DAYS[c.stage] !== undefined ? (FOLLOWUP_DAYS[c.stage] ?? 0) - (state.day - c.startDay) : null;
+            return (
+              <article key={c.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <img src={portraitSrc(c.aPortrait)} alt={c.aName} className="h-12 w-12 rounded-full bg-[var(--surface-2)] object-cover object-top" />
+                  <span aria-hidden="true">{c.status === "broken" ? "💔" : c.status === "married" ? "💍" : "❤️"}</span>
+                  <img src={portraitSrc(c.bPortrait)} alt={c.bName} className="h-12 w-12 rounded-full bg-[var(--surface-2)] object-cover object-top" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold">{c.aName} × {c.bName}</p>
+                    <p className="text-xs text-[var(--dim)]">
+                      契合 {c.compat} · 在一起 {state.day - c.startDay} 天
+                      {c.status === "married" ? " · 已领证" : c.status === "broken" ? " · 已分手" : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center gap-1.5 text-xs">
+                  {FOLLOWUP_LABELS.map((label, i) => (
+                    <span
+                      key={label}
+                      className={`rounded-full px-2 py-0.5 ${i < c.stage ? "bg-[var(--sage)] font-bold text-white" : "bg-[var(--surface-2)] text-[var(--dim)]"}`}
+                    >
+                      {label}{i < c.stage ? " ✓" : ""}
+                    </span>
+                  ))}
+                  {c.status === "together" && !due && nextIn !== null && (
+                    <span className="ml-auto text-[var(--dim)]">{FOLLOWUP_LABELS[c.stage]}回访还有 {nextIn} 天</span>
+                  )}
+                </div>
+                {due && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => act(() => api.claimFollowup({ coupleId: c.id }))}
+                    className="mt-2 w-full rounded-full bg-[var(--accent)] py-2 text-sm font-bold text-white shadow-sm"
+                  >
+                    🧧 领取{FOLLOWUP_LABELS[c.stage]}回访
+                  </button>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {state.buddies.length > 0 && (
+        <section aria-label="铁子档案">
+          <h2 className="mb-2 text-sm font-bold">🍻 铁子档案（{state.buddies.length}）</h2>
+          <div className={`grid gap-2 ${mode === "wide" ? "grid-cols-2" : "grid-cols-1"}`}>
+            {state.buddies.map((b) => {
+              const due = b.status !== "drifted" && FOLLOWUP_DAYS[b.stage] !== undefined && state.day - b.startDay >= (FOLLOWUP_DAYS[b.stage] ?? 0);
+              return (
+                <article key={b.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <img src={portraitSrc(b.aPortrait)} alt={b.aName} className="h-12 w-12 rounded-full bg-[var(--surface-2)] object-cover object-top" />
+                    <span aria-hidden="true">{b.gender === "m" ? "🍺" : "🧋"}</span>
+                    <img src={portraitSrc(b.bPortrait)} alt={b.bName} className="h-12 w-12 rounded-full bg-[var(--surface-2)] object-cover object-top" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold">
+                        {b.aName} × {b.bName}
+                        <span className="ml-1 text-xs font-normal text-[var(--dim)]">{b.gender === "m" ? "铁哥们" : "铁姐们"}</span>
+                      </p>
+                      <p className="text-xs text-[var(--dim)]">义气 {b.chemistry} · 结拜 {state.day - b.startDay} 天{b.status === "drifted" ? " · 已疏远" : ""}</p>
+                    </div>
+                  </div>
+                  {due && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => act(() => api.claimBuddyFollowup({ buddyId: b.id }))}
+                      className="mt-2 w-full rounded-full bg-[var(--sage)] py-2 text-sm font-bold text-white shadow-sm"
+                    >
+                      🍻 领取{FOLLOWUP_LABELS[b.stage]}回访
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+
+  const manageTab = (
+    <div className="flex flex-col gap-3">
+      <section aria-label="店面升级" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">🏠 {level.name}（{state.level + 1}/5 级）</p>
+        <p className="mt-1 text-xs text-[var(--dim)]">容量 {level.capacity} 人 · 介绍费 ×{level.feeMul} · 每周租金 {40 + state.level * 60} 金币</p>
+        <div className="mt-2 flex gap-1">
+          {LEVELS.map((l, i) => (
+            <span key={l.name} className={`flex-1 rounded-full py-1 text-center text-[11px] ${i <= state.level ? "bg-[var(--accent)] font-bold text-white" : "bg-[var(--surface-2)] text-[var(--dim)]"}`}>
+              {l.name}
+            </span>
+          ))}
+        </div>
+        {nextLevel ? (
+          <button
+            type="button"
+            disabled={busy || state.coins < nextLevel.upgradeCost}
+            onClick={() => act(() => api.upgrade({}))}
+            className="mt-3 w-full rounded-full bg-[var(--accent)] py-2.5 text-sm font-bold text-white shadow-sm disabled:opacity-45"
+          >
+            升级为「{nextLevel.name}」· 🪙{nextLevel.upgradeCost}
+            {state.coins < nextLevel.upgradeCost ? `（还差 ${nextLevel.upgradeCost - state.coins}）` : ""}
+          </button>
+        ) : (
+          <p className="mt-3 text-center text-sm font-bold text-[var(--gold)]">✨ 已是月老殿，红线牵遍天下</p>
+        )}
+      </section>
+
+      <section aria-label="经营数据" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">📊 经营账本</p>
+        <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+          {[
+            [`${state.stats.matched}`, "牵成情侣"],
+            [`${state.stats.failed}`, "没看对眼"],
+            [`${state.stats.buddies}`, "结拜铁子"],
+            [`🪙${state.stats.earned}`, "累计介绍费"],
+            [`${state.stats.chats}`, "聊天打听"],
+            [`${state.day}`, "开店天数"],
+          ].map(([value, label]) => (
+            <div key={label} className="rounded-xl bg-[var(--surface-2)] px-1 py-2">
+              <p className="text-base font-bold">{value}</p>
+              <p className="text-[11px] text-[var(--dim)]">{label}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex items-center justify-between text-sm">
+          <span>🔊 音效</span>
+          <button
+            type="button"
+            aria-pressed={soundOn}
+            onClick={() => {
+              const next = !soundOn;
+              setSoundOn(next);
+              localStorage.setItem("sidebar-sound", next ? "on" : "off");
+            }}
+            className={`rounded-full px-3 py-1 text-xs font-bold ${soundOn ? "bg-[var(--sage)] text-white" : "bg-[var(--surface-2)] text-[var(--dim)]"}`}
+          >
+            {soundOn ? "开" : "关"}
+          </button>
+        </div>
+      </section>
+
+      <section aria-label="小店日志" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">📖 小店日志</p>
+        <ul className="mt-2 flex max-h-56 flex-col gap-1.5 overflow-y-auto text-[13px] leading-snug">
+          {state.log.map((entry, i) => (
+            <li key={`${entry.day}-${i}`} className={entry.tone === "good" ? "text-[var(--sage)]" : entry.tone === "bad" ? "text-[var(--accent)]" : "text-[var(--dim)]"}>
+              <span className="mr-1 text-[11px] opacity-70">第{entry.day}天</span>
+              {entry.text}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-label="重新开店" className="rounded-2xl border border-dashed border-[var(--border)] p-3">
+        {confirmReset ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="flex-1">侧边栏版存档清零重开？完整版不受影响。</span>
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-full bg-[var(--accent)] px-3 py-1.5 font-bold text-white"
+              onClick={() => { setConfirmReset(false); setSelected([]); act(() => api.resetGame({})); }}
+            >
+              确认重开
+            </button>
+            <button type="button" className="rounded-full bg-[var(--surface)] px-3 py-1.5" onClick={() => setConfirmReset(false)}>
+              取消
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="w-full py-1 text-sm text-[var(--dim)]" onClick={() => setConfirmReset(true)}>
+            重新开一家小店
+          </button>
+        )}
+      </section>
+    </div>
+  );
+
+  const tabs = (
+    <nav className="flex gap-1.5" aria-label="页面切换">
+      {([
+        ["shop", "🏠 店面"],
+        ["couples", `💑 情侣${dueCouples.length + dueBuddies.length ? ` ·${dueCouples.length + dueBuddies.length}` : ""}`],
+        ["manage", "🧮 经营"],
+      ] as const).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={tab === key}
+          onClick={() => setTab(key)}
+          className={`flex-1 rounded-full py-2 text-sm transition ${
+            tab === key ? "bg-[var(--accent)] font-bold text-white shadow" : "bg-[var(--surface)] text-[var(--dim)]"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+
+  const shopContent = mode === "wide" ? (
+    <div className="grid items-start gap-3 lg:grid-cols-[1fr_340px]">
+      <div className="flex min-w-0 flex-col gap-3">
+        <ShopScene clients={state.clients} selectedIds={selected} coupleCount={state.couples.length} onSelect={toggleSelect} onCat={petCat} catHappy={catHappy} tall />
+        {clientGrid}
+      </div>
+      <div className="flex flex-col gap-3">
+        {goalCard}
+        {pairPanel}
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-3">
+      <ShopScene clients={state.clients} selectedIds={selected} coupleCount={state.couples.length} onSelect={toggleSelect} onCat={petCat} catHappy={catHappy} tall={false} />
+      {goalCard}
+      {pairPanel}
+      {clientGrid}
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen">
+      <SafeAreaTopScrim backgroundColor="var(--bg)" />
+      <main
+        className="mode-shell mx-auto px-2.5 pb-8 pt-2.5"
+        style={{ maxWidth: mode === "mini" ? 440 : mode === "side" ? 392 : 1040 }}
+      >
+        {mode === "mini" ? (
+          <div key="mini" className="mode-fade rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-md">
+            {header}
+            <div className="mt-2.5 flex items-center gap-2">
+              <div className="flex -space-x-2.5">
+                {state.clients.slice(0, 4).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={`展开查看 ${c.name}`}
+                    onClick={() => switchMode("side")}
+                    className="h-10 w-10 overflow-hidden rounded-full border-2 border-[var(--surface)] bg-[var(--surface-2)]"
+                    style={{ minHeight: 0 }}
+                  >
+                    <img src={portraitSrc(c.portrait)} alt={c.name} className="h-full w-full object-cover object-top" />
+                  </button>
+                ))}
+              </div>
+              <div className="min-w-0 flex-1 text-xs leading-snug">
+                <p className="truncate">
+                  {state.goal
+                    ? `🎯 ${state.goal.label}（${Math.min(state.goal.progress, state.goal.target)}/${state.goal.target}）${state.goal.claimed ? " ✓" : ""}`
+                    : "🎯 今日目标还没选，点开挑一个"}
+                </p>
+                <p className="truncate text-[var(--dim)]">
+                  店里 {state.clients.length} 位客户 · 情侣 {state.couples.filter((c) => c.status !== "broken").length} 对
+                </p>
+              </div>
+              {data.todo > 0 && (
+                <button
+                  type="button"
+                  aria-label={`${data.todo} 件待办，展开处理`}
+                  onClick={() => switchMode("side")}
+                  className="pulse-dot flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold text-white"
+                  style={{ minHeight: 0 }}
+                >
+                  {data.todo}
+                </button>
+              )}
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              <button
+                type="button"
+                onClick={petCat}
+                aria-label="摸摸店猫"
+                className={`flex-1 rounded-full bg-[var(--surface-2)] py-2 text-sm ${catHappy ? "cat-happy" : ""}`}
+              >
+                🐱 摸店猫{state.catPetsToday > 0 ? `（${state.catPetsToday}/3）` : ""}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => act(() => api.advanceDay({ days: 1 }))}
+                className="flex-1 rounded-full bg-[var(--wood)] py-2 text-sm font-bold text-white"
+              >
+                🌙 推进一天
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("side")}
+                className="flex-1 rounded-full bg-[var(--accent)] py-2 text-sm font-bold text-white"
+              >
+                展开小店 ›
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div key={mode} className="mode-fade flex flex-col gap-3">
+            <div className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+              {header}
+              <div className="mt-2.5">{tabs}</div>
+            </div>
+            {tab === "shop" && shopContent}
+            {tab === "couples" && couplesTab}
+            {tab === "manage" && manageTab}
+          </div>
+        )}
+      </main>
+
+      {/* toast */}
+      {toast && (
+        <div role="status" className="modal-in fixed bottom-safe-offset-4 left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 rounded-2xl bg-[#3d2c29] px-4 py-3 text-center text-sm text-[#fff3e2] shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      {/* random event */}
+      {state.event && !resultModal && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={state.event.title}>
+          <div className="modal-in w-full max-w-[400px] rounded-3xl bg-[var(--surface)] p-5 shadow-2xl">
+            <p className="text-center text-3xl" aria-hidden="true">🎲</p>
+            <h2 className="font-sign mt-1 text-center text-lg font-bold">{state.event.title}</h2>
+            <p className="mt-2 text-center text-sm leading-relaxed text-[var(--dim)]">{state.event.body}</p>
+            <div className="mt-4 flex flex-col gap-2">
+              {state.event.choices.map((choice, i) => (
+                <button
+                  key={choice.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => act(() => api.resolveEvent({ choiceIndex: i }))}
+                  className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-left transition hover:ring-2 hover:ring-[var(--accent)]"
+                >
+                  <span className="block text-sm font-bold">{choice.label}</span>
+                  <span className="block text-xs text-[var(--dim)]">{choice.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* client detail */}
+      {detail && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={`${detail.name}的档案`}>
+          <div className="modal-in max-h-[88vh] w-full max-w-[400px] overflow-y-auto rounded-3xl bg-[var(--surface)] p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <img src={portraitSrc(detail.portrait)} alt={detail.name} className="h-28 w-24 shrink-0 rounded-2xl bg-[var(--surface-2)] object-cover object-top" />
+              <div className="min-w-0 flex-1">
+                <h2 className="font-sign text-lg font-bold">
+                  {detail.vip ? "👑 " : ""}{detail.name}
+                  <span className="ml-1.5 text-sm font-normal text-[var(--dim)]">{detail.gender === "f" ? "♀" : "♂"} {detail.age}岁</span>
+                </h2>
+                <p className="text-sm text-[var(--dim)]">{detail.job} · {detail.personality}</p>
+                <p className="mt-1 text-xs">耐心 {"❤️".repeat(Math.min(7, Math.ceil(detail.patience / 2)))}{detail.patience <= 2 ? " 快走啦！" : `（${detail.patience} 天）`}</p>
+                <div className="mt-1.5 flex items-center gap-2 text-xs">
+                  <span className="text-[var(--dim)]">信任</span>
+                  <Bar value={detail.trust} color="var(--sage)" />
+                  <span>{detail.trust}</span>
+                </div>
+                {detail.wingman > 0 && <p className="mt-1 text-xs font-bold text-[var(--sage)]">🍻 僚机加成：下次介绍成功率 +{detail.wingman}%</p>}
+                {detail.failDim && <p className="mt-1 text-xs text-[var(--accent)]">上次栽在「{detail.failDim}」上，心里有阴影</p>}
+              </div>
+            </div>
+            <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
+              <InfoCell label="年收入" value={detail.revealed.income ? `${detail.income} 万` : "？？？"} />
+              <InfoCell label="身高" value={detail.revealed.height ? `${detail.height} cm` : "？？？"} />
+              <InfoCell label="爱好" value={detail.revealed.hobbies ? detail.hobbies.join("、") : "？？？"} />
+              <InfoCell
+                label="择偶要求"
+                value={detail.revealed.wants ? `${detail.wants.ageMin}–${detail.wants.ageMax}岁 · 收入${detail.wants.incomeMin}万+${detail.gender === "f" ? ` · ${detail.wants.heightMin}cm+` : ""}` : "？？？"}
+              />
+            </dl>
+            <div className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-sm">
+              {detail.revealed.secret ? (
+                <span>{detail.secretKind === "mine" ? "⚠️ 雷区" : "💌 真心话"}：{detail.name}{detail.secret}。</span>
+              ) : (
+                <span className="text-[var(--dim)]">💭 心里藏着话，聊熟了才肯说…</span>
+              )}
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                disabled={busy || state.slots <= 0}
+                onClick={() => act(() => api.talkClient({ clientId: detail.id }))}
+                className="flex-1 rounded-full bg-[var(--sage)] py-2.5 text-sm font-bold text-white disabled:opacity-45"
+              >
+                💬 聊天打听（1 时段）
+              </button>
+              <button
+                type="button"
+                onClick={() => { toggleSelect(detail.id); setDetailId(null); setTab("shop"); }}
+                className={`flex-1 rounded-full py-2.5 text-sm font-bold ${selected.includes(detail.id) ? "bg-[var(--surface-2)]" : "bg-[var(--accent)] text-white"}`}
+              >
+                {selected.includes(detail.id) ? "取消选中" : "❤️ 选中牵线"}
+              </button>
+              <button type="button" onClick={() => setDetailId(null)} className="rounded-full bg-[var(--surface-2)] px-4 py-2.5 text-sm" aria-label="关闭档案">
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* result演出 */}
+      {resultModal && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={resultModal.title}>
+          <div className="modal-in relative w-full max-w-[400px] overflow-hidden rounded-3xl bg-[var(--surface)] p-5 shadow-2xl">
+            {(resultModal.kind === "match" || resultModal.kind === "buddy") && (
+              <div className="pointer-events-none absolute inset-x-0 top-6 flex justify-center gap-3 text-xl" aria-hidden="true">
+                {["❤️", "💕", "✨", "❤️", "💖"].map((h, i) => (
+                  <span key={i} className="heart-float" style={{ animationDelay: `${i * 0.18}s` }}>{h}</span>
+                ))}
+              </div>
+            )}
+            {resultModal.coinsDelta > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center gap-2 text-lg" aria-hidden="true">
+                {["🪙", "🪙", "🪙"].map((c, i) => (
+                  <span key={i} className="coin-pop" style={{ animationDelay: `${0.25 + i * 0.15}s` }}>{c}</span>
+                ))}
+              </div>
+            )}
+            {(resultModal.aPortrait || resultModal.bPortrait) && (
+              <div className="mt-2 flex items-end justify-center gap-1">
+                {resultModal.aPortrait && (
+                  <figure className="date-left text-center">
+                    <img src={portraitSrc(resultModal.aPortrait)} alt={resultModal.aName ?? ""} className="h-32 w-28 rounded-2xl bg-[var(--surface-2)] object-cover object-top" />
+                    <figcaption className="mt-1 text-xs font-bold">{resultModal.aName}</figcaption>
+                  </figure>
+                )}
+                <span className="pb-10 text-2xl" aria-hidden="true">
+                  {resultModal.tone === "good" ? "❤️" : resultModal.tone === "bad" ? "💔" : "🧵"}
+                </span>
+                {resultModal.bPortrait && (
+                  <figure className="date-right text-center">
+                    <img src={portraitSrc(resultModal.bPortrait)} alt={resultModal.bName ?? ""} className="h-32 w-28 rounded-2xl bg-[var(--surface-2)] object-cover object-top" />
+                    <figcaption className="mt-1 text-xs font-bold">{resultModal.bName}</figcaption>
+                  </figure>
+                )}
+              </div>
+            )}
+            <h2 className="font-sign mt-3 text-center text-xl font-bold">{resultModal.title}</h2>
+            <p className="mt-2 text-center text-sm leading-relaxed text-[var(--dim)]">{resultModal.body}</p>
+            <button
+              type="button"
+              onClick={() => setResultModal(null)}
+              className="mt-4 w-full rounded-full bg-[var(--accent)] py-2.5 text-sm font-bold text-white shadow-sm"
+            >
+              {resultModal.tone === "good" ? "太好啦" : "知道了"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InfoCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl bg-[var(--surface-2)] px-3 py-2">
+      <dt className="text-[11px] text-[var(--dim)]">{label}</dt>
+      <dd className="mt-0.5 font-bold">{value}</dd>
+    </div>
+  );
+}
+
+function ClientCard({
+  client, selected, busy, slots, onSelect, onDetail, onTalk,
+}: {
+  client: Client;
+  selected: boolean;
+  busy: boolean;
+  slots: number;
+  onSelect: () => void;
+  onDetail: () => void;
+  onTalk: () => void;
+}) {
+  const known = Object.values(client.revealed).filter(Boolean).length;
+  return (
+    <article
+      className={`overflow-hidden rounded-2xl border bg-[var(--surface)] shadow-sm transition ${
+        selected ? "border-[var(--accent)] ring-2 ring-[var(--accent)]" : "border-[var(--border)]"
+      }`}
+    >
+      <button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`${selected ? "取消选中" : "选中"} ${client.name}`} className="relative block w-full" style={{ minHeight: 0 }}>
+        <img src={portraitSrc(client.portrait)} alt={client.name} className="h-28 w-full bg-[var(--surface-2)] object-cover object-top" />
+        {client.vip && <span className="absolute left-1.5 top-1.5 rounded-full bg-[var(--gold)] px-1.5 py-px text-[10px] font-bold text-white shadow">👑 VIP</span>}
+        {selected && <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-xs text-white shadow" aria-hidden="true">❤</span>}
+        {client.patience <= 2 && <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[var(--accent)] px-1.5 py-px text-[10px] font-bold text-white">⏳ 快走啦</span>}
+      </button>
+      <div className="p-2.5">
+        <p className="truncate text-sm font-bold">
+          {client.name}
+          <span className="ml-1 text-xs font-normal text-[var(--dim)]">{client.gender === "f" ? "♀" : "♂"}{client.age}岁</span>
+        </p>
+        <p className="truncate text-xs text-[var(--dim)]">{client.job} · {client.personality}</p>
+        <p className="mt-1 truncate text-xs">
+          {client.revealed.income ? `🪙${client.income}万` : "🪙？？？"}
+          {" · "}
+          {client.revealed.height ? `${client.height}cm` : "身高？"}
+          {" · "}
+          {client.revealed.hobbies ? client.hobbies[0] : "爱好？"}
+        </p>
+        <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--dim)]">
+          <span>耐心{client.patience}天</span>
+          <Bar value={client.trust} color="var(--sage)" />
+          <span>信任{client.trust}</span>
+        </div>
+        <div className="mt-2 flex gap-1.5">
+          <button
+            type="button"
+            disabled={busy || slots <= 0}
+            onClick={onTalk}
+            aria-label={`和${client.name}聊天打听，花1个时段`}
+            className="flex-1 rounded-full bg-[var(--sage)] py-1.5 text-xs font-bold text-white disabled:opacity-45"
+          >
+            💬 打听{known < 5 ? ` ${known}/5` : " ✓"}·1时段
+          </button>
+          <button
+            type="button"
+            onClick={onDetail}
+            aria-label={`看${client.name}的档案`}
+            className="rounded-full bg-[var(--surface-2)] px-3 py-1.5 text-xs"
+          >
+            档案
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function PairDetail({
+  state, pair, venue, setVenue, busy, onIntroduce, onClear,
+}: {
+  state: GameState;
+  pair: PairInfo;
+  venue: string;
+  setVenue: (v: string) => void;
+  busy: boolean;
+  onIntroduce: () => void;
+  onClear: () => void;
+}) {
+  const a = state.clients.find((c) => c.id === pair.aId);
+  const b = state.clients.find((c) => c.id === pair.bId);
+  if (!a || !b) return null;
+  const venueInfo = VENUES.find((v) => v.id === venue) ?? VENUES[0]!;
+  const hideScore = pair.sameSex && !state.buddyDiscovered;
+  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus));
+  const verdict = pair.sameSex
+    ? pair.compat >= 70 ? "义气冲天，能结拜！" : "聊得来，火候未到"
+    : pair.compat >= 85 ? "天作之合！" : pair.compat >= 70 ? "很有戏" : pair.compat >= 55 ? "可以试试" : pair.compat >= 42 ? "有点勉强" : "大概率尬聊";
+  return (
+    <div>
+      <div className="flex items-center justify-center gap-2">
+        <figure className="text-center">
+          <img src={portraitSrc(a.portrait)} alt={a.name} className="h-20 w-[72px] rounded-2xl bg-[var(--surface-2)] object-cover object-top" />
+          <figcaption className="mt-0.5 text-xs font-bold">{a.name}</figcaption>
+        </figure>
+        <div className="text-center">
+          <p className="text-2xl font-black leading-none text-[var(--accent)]">{hideScore ? "？？？" : pair.compat}</p>
+          <p className="mt-1 text-[11px] text-[var(--dim)]">{pair.sameSex ? (hideScore ? "某种契合" : "义气契合") : "契合度"}</p>
+          <p className="text-xs font-bold">{hideScore ? "试试看？" : verdict}</p>
+        </div>
+        <figure className="text-center">
+          <img src={portraitSrc(b.portrait)} alt={b.name} className="h-20 w-[72px] rounded-2xl bg-[var(--surface-2)] object-cover object-top" />
+          <figcaption className="mt-0.5 text-xs font-bold">{b.name}</figcaption>
+        </figure>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-1.5">
+        {pair.dims.map((d) => (
+          <div key={d.label} className="flex items-center gap-2 text-xs">
+            <span className="w-8 shrink-0 text-[var(--dim)]">{d.label}</span>
+            <Bar value={hideScore ? 50 : d.score} color={dimColor(d.score)} />
+            <span className="w-7 shrink-0 text-right font-bold">{hideScore ? "？" : d.score}</span>
+          </div>
+        ))}
+      </div>
+
+      {pair.reasons.length > 0 && (
+        <ul className="mt-2.5 flex flex-col gap-1 text-[13px] leading-snug">
+          {pair.reasons.map((r, i) => (
+            <li key={i} className={r.good ? "text-[var(--sage)]" : "text-[var(--accent)]"}>
+              {r.good ? "＋" : "－"} {r.text}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!pair.sameSex && (
+        <div className="mt-3">
+          <p className="text-xs font-bold text-[var(--dim)]">约会场子</p>
+          <div className="mt-1.5 grid grid-cols-4 gap-1.5" role="group" aria-label="选择约会场子">
+            {VENUES.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                aria-pressed={venue === v.id}
+                aria-label={`${v.name}，${v.cost ? `花${v.cost}金币` : "免费"}，${v.hint}`}
+                onClick={() => setVenue(v.id)}
+                className={`rounded-xl px-1 py-1.5 text-center text-xs transition ${
+                  venue === v.id ? "bg-[var(--accent)] font-bold text-white shadow" : "bg-[var(--surface-2)]"
+                }`}
+              >
+                {v.name}
+                <span className="block text-[10px] opacity-80">{v.cost ? `🪙${v.cost}` : "免费"}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-center text-[11px] text-[var(--dim)]">{venueInfo.hint}</p>
+        </div>
+      )}
+
+      <button
+        type="button"
+        disabled={busy || state.slots <= 0 || state.coins < venueInfo.cost}
+        onClick={onIntroduce}
+        className="mt-3 w-full rounded-full bg-[var(--accent)] py-3 text-[15px] font-black text-white shadow-md transition active:scale-[0.98] disabled:opacity-45"
+      >
+        {pair.sameSex
+          ? hideScore
+            ? "🧵 介绍认识（1 时段）"
+            : `🍻 介绍结拜（1 时段 · 义气 ${pair.compat}${pair.compat >= 70 ? "，能成！" : "，需≥70"}）`
+          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}% · 成了赚 🪙${pair.fee}）`}
+      </button>
+      {state.slots <= 0 && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">时段用完啦，先推进一天</p>}
+      {state.coins < venueInfo.cost && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">金币不够订{venueInfo.name}，换个免费场子</p>}
+      <button type="button" onClick={onClear} className="mt-1.5 w-full py-1 text-xs text-[var(--dim)]">
+        清空选择
+      </button>
+    </div>
+  );
+}

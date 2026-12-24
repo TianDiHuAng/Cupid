@@ -1,0 +1,13 @@
+{
+  "description": "A compact desktop sidebar version of a pixel matchmaking agency game that can shrink and expand, with interactive clients and quick matchmaking actions.",
+  "entry": "client/dist/index.html",
+  "name": "婚恋介绍所·侧边栏版",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "hun-lian-jie-shao-suo-ce-bian-lan-ban",
+  "targets": [
+    "mobile",
+    "desktop",
+    "widget"
+  ]
+}

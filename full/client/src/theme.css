@@ -1,0 +1,1014 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+}
+
+:root {
+  color-scheme: light;
+  /* Storybook palette: warm paper, muted rose, wood, sage and one
+     saturated red reserved for the red thread / festive accents. */
+  --bg: #f7ead9;
+  --surface: #fffaf1;
+  --text: #43303a;
+  --dim: #84606f;
+  --border: #684653;
+  --accent: #e75480;
+  --on-accent: #ffffff;
+  --radius: 16px;
+  --space-surface: var(--surface);
+  --space-surface-alt: #f3e2cf;
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+  --ink: #50303f;
+  --pink: #e75480;
+  --pink-dark: #c43d68;
+  --mint: #69a994;
+  --gold: #d9a441;
+  --cream: #fff7ea;
+  --rose-wash: rgba(231, 145, 169, 0.24);
+  --sage-wash: rgba(139, 172, 148, 0.22);
+  --apricot-wash: rgba(240, 190, 126, 0.28);
+  --dusk-wash: rgba(112, 104, 170, 0.16);
+}
+
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Watercolour paper backdrop: broad pigment washes (rose, apricot,
+   sage, a breath of dusk violet) over two scales of paper grain.
+   The washes are deliberately uneven so the page feels painted,
+   not tiled. */
+.app-shell {
+  background:
+    radial-gradient(ellipse 62% 34% at 8% -6%, var(--rose-wash), rgba(231, 145, 169, 0) 72%),
+    radial-gradient(ellipse 54% 30% at 96% -2%, var(--apricot-wash), rgba(240, 190, 126, 0) 72%),
+    radial-gradient(ellipse 48% 34% at 88% 104%, var(--sage-wash), rgba(139, 172, 148, 0) 74%),
+    radial-gradient(ellipse 42% 28% at 4% 102%, var(--dusk-wash), rgba(112, 104, 170, 0) 74%),
+    radial-gradient(ellipse 90% 46% at 50% 42%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0) 76%),
+    radial-gradient(rgba(151, 91, 104, 0.055) 0.8px, transparent 0.95px),
+    repeating-linear-gradient(103deg, rgba(255,255,255,0.13) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(-38deg, rgba(151,91,104,0.028) 0 1px, transparent 1px 11px),
+    linear-gradient(180deg, #fff8ec 0%, #fbeedc 48%, #f6e3d3 100%);
+  background-size: auto, auto, auto, auto, auto, 12px 12px, auto, auto, auto;
+}
+::selection {
+  background: #ff5d8f;
+  color: #fff;
+}
+
+/* Display type: a warm Songti/serif voice for plaques, names and
+   headings — the hand-lettered signboard layer over the sans UI. */
+.font-pixel {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", "PingFang SC", serif;
+  letter-spacing: 0.045em;
+}
+h2.font-pixel,
+h3.font-pixel {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75), 0 2px 7px rgba(151, 91, 104, 0.16);
+}
+
+/* Pixel panels, refined: a crisp 2px ink edge and offset shadow keep
+   the game identity, while radius, a gold inner hairline, silk sheen
+   and two scales of paper grain stop surfaces reading as flat fills. */
+.px-panel {
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse 72% 44% at 12% -8%, rgba(246, 201, 212, 0.34), rgba(246, 201, 212, 0) 72%),
+    radial-gradient(ellipse 58% 38% at 96% 108%, rgba(188, 216, 196, 0.26), rgba(188, 216, 196, 0) 74%),
+    radial-gradient(rgba(151, 91, 104, 0.045) 0.8px, transparent 0.95px),
+    repeating-linear-gradient(108deg, rgba(255,255,255,0.16) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 58px),
+    linear-gradient(180deg, var(--surface), #fdf0dd);
+  background-size: auto, auto, 11px 11px, auto, auto, auto;
+  border: 1.5px solid rgba(80, 48, 63, 0.68);
+  box-shadow:
+    3px 4px 0 rgba(80, 48, 63, 0.58),
+    0 16px 34px rgba(126, 72, 86, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.78),
+    inset 0 0 0 4px rgba(217, 164, 65, 0.09),
+    inset 0 -16px 26px rgba(196, 120, 132, 0.07);
+}
+.modal-panel {
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse 84% 48% at 50% -10%, rgba(240, 190, 126, 0.42), transparent 72%),
+    radial-gradient(ellipse 62% 40% at 8% 108%, rgba(246, 201, 212, 0.4), transparent 74%),
+    radial-gradient(ellipse 54% 36% at 98% 104%, rgba(188, 216, 196, 0.3), transparent 74%),
+    radial-gradient(rgba(151, 91, 104, 0.055) 0.9px, transparent 1.05px),
+    repeating-linear-gradient(108deg, rgba(255,255,255,0.2) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, #fffdf7, #fff3f2 62%, #fbe7e4);
+  background-size: auto, auto, auto, 12px 12px, auto, auto;
+  box-shadow:
+    5px 6px 0 rgba(80, 48, 63, 0.62),
+    0 28px 56px rgba(90, 40, 60, 0.3),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.85),
+    inset 0 0 0 5px rgba(217, 164, 65, 0.24);
+}
+.px-btn {
+  border: 1.5px solid rgba(80, 48, 63, 0.76);
+  border-radius: 12px;
+  /* Sheen overlays whatever colour the button already carries. */
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.46), rgba(255,255,255,0.05) 46%, rgba(80,48,63,0.06));
+  box-shadow: 2px 2.5px 0 rgba(80,48,63,0.66), 0 7px 16px rgba(126,72,86,0.13), inset 0 1.5px 0 rgba(255,255,255,0.7), inset 0 -2px 0 rgba(80,48,63,0.1);
+  font-weight: 700;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.1s ease;
+  cursor: pointer;
+  user-select: none;
+}
+.px-btn:hover:not(:disabled) {
+  filter: brightness(1.05) saturate(1.04);
+  transform: translate(-0.5px, -1px);
+  box-shadow: 3px 4px 0 rgba(80,48,63,0.68), 0 11px 20px rgba(126,72,86,0.16), inset 0 1.5px 0 rgba(255,255,255,0.72), inset 0 -2px 0 rgba(80,48,63,0.1);
+}
+.px-btn:active:not(:disabled) {
+  transform: translate(1.5px, 2px);
+  box-shadow: 1px 1px 0 rgba(80,48,63,0.66), inset 0 1.5px 0 rgba(255,255,255,0.42);
+}
+.px-btn:focus-visible {
+  outline: 3px solid var(--pink-dark);
+  outline-offset: 2px;
+}
+.px-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: saturate(0.55);
+}
+.px-chip {
+  border: 1.5px solid rgba(80,48,63,0.72);
+  border-radius: 999px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.45), rgba(255,255,255,0.03) 52%, rgba(61,39,51,0.06));
+  box-shadow: 1.5px 2px 0 rgba(80,48,63,0.62), 0 5px 12px rgba(126,72,86,0.1), inset 0 1.5px 0 rgba(255,255,255,0.72);
+}
+.px-tag {
+  border: 1.25px solid rgba(80,48,63,0.62);
+  border-radius: 8px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.42), rgba(255,255,255,0) 55%);
+  box-shadow: 1px 1.5px 0 rgba(80,48,63,0.5), inset 0 1px 0 rgba(255,255,255,0.72);
+}
+/* Portrait arch behind client avatars: a painted backdrop — halo,
+   drifting cloud-scroll dots, blossom wash and a soft floor pool. */
+.avatar-frame {
+  border: 1.5px solid rgba(80,48,63,0.7);
+  border-radius: 22px 22px 13px 13px;
+  overflow: hidden;
+  box-shadow: 2.5px 3px 0 rgba(80,48,63,0.55), 0 10px 20px rgba(126,72,86,0.16), inset 0 0 0 1.5px rgba(255,255,255,0.78), inset 0 0 0 4px rgba(217,164,65,0.14);
+  background:
+    radial-gradient(ellipse 76% 20% at 50% 98%, rgba(196,100,124,0.3), transparent 74%),
+    radial-gradient(circle at 50% 26%, rgba(255,255,255,0.98), rgba(255,255,255,0) 62%),
+    radial-gradient(ellipse 46% 30% at 88% 8%, rgba(246,183,199,0.55), transparent 74%),
+    radial-gradient(ellipse 42% 28% at 8% 18%, rgba(255,233,199,0.6), transparent 74%),
+    radial-gradient(rgba(171,104,122,0.13) 1px, transparent 1.15px),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.24) 0 5px, rgba(255,255,255,0) 5px 10px),
+    linear-gradient(180deg, #fdeef2, #f7d3de);
+  background-size: auto, auto, auto, auto, 9px 9px, auto, auto;
+}
+.avatar-frame-m {
+  background:
+    radial-gradient(ellipse 76% 20% at 50% 98%, rgba(96,128,158,0.3), transparent 74%),
+    radial-gradient(circle at 50% 26%, rgba(255,255,255,0.98), rgba(255,255,255,0) 62%),
+    radial-gradient(ellipse 46% 30% at 88% 8%, rgba(178,205,226,0.55), transparent 74%),
+    radial-gradient(ellipse 42% 28% at 8% 18%, rgba(255,233,199,0.55), transparent 74%),
+    radial-gradient(rgba(96,128,158,0.13) 1px, transparent 1.15px),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.24) 0 5px, rgba(255,255,255,0) 5px 10px),
+    linear-gradient(180deg, #e8f1f8, #c9dcee);
+  background-size: auto, auto, auto, auto, 9px 9px, auto, auto;
+}
+/* Glossy fine-segment fill for patience / compatibility bars. */
+.px-bar {
+  border-radius: 999px;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.62), inset 0 -2px 0 rgba(61,39,51,0.24), inset 0 0 6px rgba(255,255,255,0.22);
+  background-image:
+    linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0) 48%, rgba(61,39,51,0.14)),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.30) 0 4px, rgba(255,255,255,0) 4px 9px);
+}
+.px-input {
+  border: 2px solid rgba(61,39,51,0.92);
+  border-radius: 10px;
+  box-shadow: 2.5px 3px 0 rgba(61,39,51,0.86), inset 0 2px 5px rgba(146,74,96,0.10);
+  background: linear-gradient(180deg,#fffefb,#fff7ec);
+  color: var(--text);
+  outline: none;
+}
+.px-input:focus {
+  outline: 3px solid var(--pink-dark);
+  outline-offset: 1px;
+}
+.scene-walker:focus-visible {
+  outline: 3px solid var(--pink-dark);
+  outline-offset: 1px;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.anim-bob {
+  animation: bob 1.2s steps(2, end) infinite;
+}
+
+@keyframes heart-float {
+  0% { transform: translate(0, 4px) scale(0.72) rotate(-6deg); opacity: 0; }
+  22% { opacity: 1; }
+  55% { transform: translate(-3px, -22px) scale(1.08) rotate(4deg); opacity: 0.96; }
+  100% { transform: translate(4px, -48px) scale(1.28) rotate(-3deg); opacity: 0; }
+}
+.anim-heart {
+  animation: heart-float 1.7s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+  filter: drop-shadow(0 3px 5px rgba(214, 51, 108, 0.30));
+}
+
+@keyframes wiggle {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+.anim-wiggle {
+  animation: wiggle 0.9s steps(2, end) infinite;
+}
+
+@keyframes pop-in {
+  0% { transform: translateY(8px) scale(0.94); opacity: 0; }
+  62% { transform: translateY(-1px) scale(1.012); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+.anim-pop {
+  animation: pop-in 0.34s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@keyframes fall {
+  0% { transform: translate(2px, -12px) rotate(8deg); opacity: 0; }
+  16% { opacity: 0.92; }
+  100% { transform: translate(-7px, 58px) rotate(14deg); opacity: 0; }
+}
+.anim-fall {
+  animation: fall 1.5s linear infinite;
+  filter: drop-shadow(0 2px 3px rgba(74, 123, 166, 0.28));
+}
+
+@keyframes clink-l {
+  0%, 100% { transform: rotate(-14deg) translateX(-3px); }
+  50% { transform: rotate(4deg) translateX(2px); }
+}
+@keyframes clink-r {
+  0%, 100% { transform: rotate(14deg) translateX(3px); }
+  50% { transform: rotate(-4deg) translateX(-2px); }
+}
+.anim-clink-l { animation: clink-l 0.9s ease-in-out infinite; display: inline-block; }
+.anim-clink-r { animation: clink-r 0.9s ease-in-out infinite; display: inline-block; }
+
+@keyframes blink-eye {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.12); }
+}
+.px-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink-eye 3.8s infinite;
+}
+
+/* Transform only: visibility is governed by the wander engine's inline
+   opacity, and a CSS animation would otherwise override it and show
+   every client's bubble at once. */
+@keyframes bubble-pop {
+  0% { transform: translateY(3px) scale(0.85); }
+  30% { transform: translateY(0) scale(1); }
+  100% { transform: translateY(-2px) scale(1); }
+}
+.anim-bubble {
+  animation: bubble-pop 2.8s ease-in-out infinite;
+}
+
+@keyframes drift {
+  0% { transform: translate(0, -6px) rotate(0deg) scaleX(1); opacity: 0; }
+  14% { opacity: 0.95; }
+  48% { transform: translate(-9px, 54px) rotate(82deg) scaleX(0.55); opacity: 0.9; }
+  100% { transform: translate(-17px, 122px) rotate(168deg) scaleX(1); opacity: 0; }
+}
+.anim-drift {
+  animation: drift 5s linear infinite;
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+.anim-twinkle {
+  animation: twinkle 1.8s ease-in-out infinite;
+}
+
+/* Scene agents are positioned every frame by the wander engine (rAF);
+   no CSS transition on left/bottom or movement turns into robot gliding. */
+.scene-walker {
+  will-change: left, bottom;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Facing flip eases like a person turning; bob/sway is driven per frame. */
+.scene-flip {
+  transition: transform 0.28s ease;
+  transform-origin: 50% 100%;
+}
+.scene-bob {
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+/* Walking limbs: the wander engine stamps data-walking on the bob
+   wrapper; legs and arms swing in counter-phase only while moving. */
+/* Limbs swing from the hip/shoulder like a real stroll: legs and arms
+   in counter-phase, modest amplitude so it reads cute, not marching. */
+@keyframes limb-swing {
+  0%, 100% { transform: rotate(7.5deg); }
+  50% { transform: rotate(-7.5deg); }
+}
+@keyframes arm-swing {
+  0%, 100% { transform: rotate(-9deg); }
+  50% { transform: rotate(9deg); }
+}
+.px-leg-l, .px-leg-r, .px-arm-l, .px-arm-r {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+[data-walking="1"] .px-leg-l { animation: limb-swing 0.64s ease-in-out infinite; }
+[data-walking="1"] .px-leg-r { animation: limb-swing 0.64s ease-in-out -0.32s infinite; }
+[data-walking="1"] .px-arm-l { animation: arm-swing 0.64s ease-in-out -0.32s infinite; }
+[data-walking="1"] .px-arm-r { animation: arm-swing 0.64s ease-in-out infinite; }
+
+/* Character art: long hair and skirt hems sway gently at idle and
+   swing with the stride while walking. Transform origin is the top
+   of each mass so tips travel furthest, like real hair and cloth. */
+.avatar-svg {
+  overflow: visible;
+}
+.px-hair-sway, .px-skirt-sway {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+.px-hair-sway {
+  animation: hair-idle 3.8s ease-in-out infinite;
+}
+@keyframes hair-idle {
+  0%, 100% { transform: rotate(-0.55deg); }
+  50% { transform: rotate(0.55deg); }
+}
+@keyframes hair-walk {
+  0%, 100% { transform: rotate(-2.4deg); }
+  50% { transform: rotate(2.4deg); }
+}
+@keyframes skirt-walk {
+  0%, 100% { transform: rotate(-1.7deg); }
+  50% { transform: rotate(1.7deg); }
+}
+[data-walking="1"] .px-hair-sway { animation: hair-walk 0.64s ease-in-out infinite; }
+[data-walking="1"] .px-skirt-sway { animation: skirt-walk 0.64s ease-in-out infinite; }
+
+/* Red thread between the selected pair: marching dashes toward each other */
+@keyframes thread-flow {
+  to { stroke-dashoffset: -14; }
+}
+.red-thread {
+  stroke-dasharray: 4 3;
+  filter: drop-shadow(0 1px 2px rgba(255,46,99,0.45));
+  animation: thread-flow 0.85s linear infinite;
+}
+
+/* HUD number tick when coins / reputation change */
+@keyframes hud-tick {
+  0% { transform: translateY(1px) scale(1.16); }
+  58% { transform: translateY(-1px) scale(1.04); }
+  100% { transform: translateY(0) scale(1); }
+}
+.anim-tick {
+  display: inline-block;
+  animation: hud-tick 0.42s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+/* String lights along the shop wall */
+.string-light {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 9999px;
+  border: 1.25px solid rgba(61,39,51,0.82);
+  box-shadow: inset -1.5px -1.5px 0 rgba(58, 36, 48, 0.25), inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.75);
+}
+.string-light-glow {
+  box-shadow:
+    0 0 8px 2.5px rgba(255, 201, 60, 0.85),
+    inset -1.5px -1.5px 0 rgba(58, 36, 48, 0.25),
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* --- Scene dressing --- */
+/* Paper lantern: ribbed body, gold caps, swaying from its string */
+.lantern {
+  position: relative;
+  width: 26px;
+  height: 32px;
+  border: 2.5px solid var(--ink);
+  border-radius: 46% / 50%;
+  background:
+    radial-gradient(ellipse 34% 42% at 34% 30%, rgba(255,255,255,0.52), transparent 72%),
+    repeating-linear-gradient(90deg, rgba(120,10,35,0.20) 0 1.25px, rgba(255,220,200,0.13) 1.25px 2.5px, rgba(58,36,48,0) 2.5px 5.5px),
+    radial-gradient(ellipse 72% 62% at 50% 42%, #ff93a8, #e63950 70%, #b91536);
+  box-shadow: inset 0 -6px 8px rgba(120, 10, 35, 0.45), inset 0 5px 6px rgba(255, 220, 200, 0.5);
+  transform-origin: 50% -14px;
+  animation: lantern-sway 3.6s ease-in-out infinite;
+}
+.lantern::before,
+.lantern::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 5px;
+  background: linear-gradient(180deg, #ffd166, #e0a100);
+  border: 2px solid var(--ink);
+}
+.lantern::before { top: -7px; }
+.lantern::after { bottom: -7px; }
+.lantern-glow {
+  box-shadow:
+    0 0 22px 7px rgba(255, 120, 90, 0.55),
+    inset 0 -6px 8px rgba(120, 10, 35, 0.45),
+    inset 0 5px 6px rgba(255, 240, 210, 0.85);
+}
+@keyframes lantern-sway {
+  0%, 100% { transform: rotate(-3.5deg); }
+  50% { transform: rotate(3.5deg); }
+}
+/* Golden dust motes drifting in the shop light */
+@keyframes dust-float {
+  0% { transform: translate(0, 0); opacity: 0; }
+  18% { opacity: 0.9; }
+  55% { transform: translate(-9px, -22px); opacity: 0.65; }
+  100% { transform: translate(5px, -44px); opacity: 0; }
+}
+.dust-mote {
+  position: absolute;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: #ffd166;
+  box-shadow: 0 0 5px 1.5px rgba(255, 209, 102, 0.8);
+  animation: dust-float 6s ease-in-out infinite;
+}
+/* Pendant lamp light cone */
+.lamp-cone {
+  clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%);
+  background:
+    radial-gradient(ellipse 52% 34% at 50% 0%, rgba(255,240,200,0.62), transparent 72%),
+    linear-gradient(180deg, rgba(255, 214, 120, 0.44), rgba(255, 214, 120, 0));
+}
+/* Sun shaft through the window */
+.light-shaft {
+  clip-path: polygon(0 0, 34% 0, 100% 100%, 46% 100%);
+  background:
+    repeating-linear-gradient(115deg, rgba(255,255,255,0.14) 0 5px, transparent 5px 13px),
+    linear-gradient(115deg, rgba(255, 238, 190, 0.52), rgba(255, 238, 190, 0.04) 76%);
+}
+/* Pulsing ring under a selected client */
+@keyframes ring-pulse {
+  0%, 100% { transform: scaleX(1); opacity: 0.85; }
+  50% { transform: scaleX(1.22); opacity: 0.45; }
+}
+.select-ring {
+  width: 46px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 2.5px solid #ff5d8f;
+  box-shadow: 0 0 10px 2px rgba(255,93,143,0.38), inset 0 0 8px rgba(255,93,143,0.30);
+  background: radial-gradient(ellipse, rgba(255, 93, 143, 0.42), rgba(255, 93, 143, 0) 72%);
+  animation: ring-pulse 1.15s ease-in-out infinite;
+}
+.select-ring-gold {
+  border-color: #ffb703;
+  background: radial-gradient(ellipse, rgba(255, 183, 3, 0.45), rgba(255, 183, 3, 0) 70%);
+}
+/* Neon sign flicker (level 4+) */
+@keyframes neon-flicker {
+  0%, 100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.55; }
+  94% { opacity: 1; }
+  96% { opacity: 0.75; }
+  97% { opacity: 1; }
+}
+.neon-sign {
+  text-shadow: 0 0 6px rgba(255, 93, 143, 0.95), 0 0 14px rgba(255, 93, 143, 0.6);
+  animation: neon-flicker 5s linear infinite;
+}
+
+/* Shop door leaf: swung on its hinge by the wander engine (rAF) */
+.door-leaf {
+  will-change: transform;
+  backface-visibility: hidden;
+}
+/* Street life drifting past the window */
+@keyframes street-walk {
+  0% { transform: translateX(-18px); opacity: 0; }
+  8% { opacity: 1; }
+  46% { transform: translateX(120px); opacity: 1; }
+  54%, 100% { transform: translateX(150px); opacity: 0; }
+}
+.street-walker {
+  animation: street-walk 17s linear infinite;
+}
+@keyframes street-drive {
+  0%, 62% { transform: translateX(150px) scaleX(-1); opacity: 0; }
+  66% { opacity: 1; }
+  94% { transform: translateX(-24px) scaleX(-1); opacity: 1; }
+  98%, 100% { transform: translateX(-34px) scaleX(-1); opacity: 0; }
+}
+.street-car {
+  animation: street-drive 23s linear infinite;
+}
+
+/* Soft ground shadow under wandering clients / cat */
+.ground-shadow {
+  width: 34px;
+  height: 8px;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse, rgba(61,39,51,0.34) 0%, rgba(61,39,51,0.18) 52%, rgba(61,39,51,0) 76%);
+  filter: blur(0.4px);
+}
+
+/* Pixel confetti / sparkles in the notice modal */
+@keyframes sparkle-fall {
+  0% { transform: translateY(-8px) rotate(0deg) scale(0.65); opacity: 0; }
+  24% { opacity: 1; transform: translateY(6px) rotate(55deg) scale(1.12); }
+  100% { transform: translateY(54px) rotate(205deg) scale(0.8); opacity: 0; }
+}
+.anim-sparkle {
+  animation: sparkle-fall 1.65s cubic-bezier(0.3, 0.6, 0.4, 1) infinite;
+  filter: drop-shadow(0 2px 5px rgba(255,183,3,0.42));
+}
+
+
+/* --- Fine material layers (art pass) ---
+   Translucent overlays only: they enrich the existing scene geometry
+   without moving furniture, changing hit areas, or costing layout. */
+.fine-grain {
+  background:
+    radial-gradient(rgba(201,79,109,0.10) 0.8px, transparent 0.95px),
+    repeating-linear-gradient(45deg, rgba(255,255,255,0.10) 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(-45deg, rgba(201,79,109,0.045) 0 1px, transparent 1px 9px);
+  background-size: 10px 10px, auto, auto;
+  mix-blend-mode: multiply;
+}
+.fine-glass {
+  background:
+    linear-gradient(112deg, transparent 8%, rgba(255,255,255,0.46) 22%, rgba(255,255,255,0.08) 34%, transparent 46%, rgba(255,255,255,0.28) 63%, transparent 76%),
+    radial-gradient(ellipse 64% 38% at 28% 12%, rgba(255,255,255,0.34), transparent 72%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.42), inset 0 -14px 18px rgba(74,123,166,0.12);
+}
+.fine-fabric {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.11) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(61,39,51,0.07) 0 1px, transparent 1px 4px);
+}
+.fine-wood {
+  background-image:
+    repeating-linear-gradient(93deg, rgba(90,50,25,0.13) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(87deg, rgba(255,240,210,0.16) 0 1px, transparent 1px 11px);
+}
+.fine-embroidery {
+  background-image:
+    radial-gradient(rgba(255,233,168,0.55) 0.8px, transparent 0.95px),
+    repeating-linear-gradient(45deg, rgba(255,233,168,0.16) 0 1px, transparent 1px 5px);
+  background-size: 6px 6px, auto;
+  text-shadow: 0 1px 0 rgba(120,10,35,0.75), 0 0 5px rgba(255,209,102,0.35);
+}
+.fine-porcelain {
+  filter: drop-shadow(1.5px 2.5px 2px rgba(90,50,70,0.24));
+}
+/* Redrawn HUD coin: struck-metal disc instead of an emoji glyph. */
+.hud-coin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1.5px solid #9c6a00;
+  background:
+    radial-gradient(circle at 32% 28%, #fff6c9 0 18%, transparent 34%),
+    radial-gradient(circle, #ffd166 0 52%, #ffb703 68%, #e0a100 100%);
+  box-shadow: inset 0 0 0 2px rgba(255,246,201,0.72), inset 0 -3px 5px rgba(156,106,0,0.42), 0 1.5px 3px rgba(120,80,0,0.30);
+  color: #8a5a00;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: -3px;
+}
+.hud-coin::after { content: "¥"; }
+@keyframes coin-shine {
+  0%, 72%, 100% { filter: brightness(1); }
+  82% { filter: brightness(1.28); }
+}
+.hud-coin { animation: coin-shine 4.8s ease-in-out infinite; }
+/* Petal / rain particles for settlement modals: shaped, layered, calm. */
+.petal-particle {
+  display: block;
+  width: 10px;
+  height: 13px;
+  border-radius: 90% 6px 90% 6px;
+  background: radial-gradient(circle at 32% 26%, #fff0f5, #ff9eb5 58%, #e75480);
+  box-shadow: inset -2px -2px 4px rgba(160,58,86,0.28), 0 3px 6px rgba(214,51,108,0.22);
+}
+.rain-line {
+  display: block;
+  width: 2.5px;
+  height: 17px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(174,227,255,0), #7fcdf5 42%, rgba(74,144,217,0.72));
+  box-shadow: 0 2px 4px rgba(74,123,166,0.24);
+}
+.coin-particle {
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 1.5px solid #9c6a00;
+  background: radial-gradient(circle at 32% 28%, #fff6c9, #ffd166 52%, #e0a100);
+  box-shadow: inset 0 0 0 2px rgba(255,246,201,0.72), 0 3px 6px rgba(156,106,0,0.28);
+}
+.modal-halo {
+  background:
+    radial-gradient(ellipse 76% 42% at 50% -6%, rgba(255,209,102,0.40), transparent 72%),
+    radial-gradient(ellipse 62% 34% at 50% 108%, rgba(255,120,160,0.24), transparent 72%);
+}
+.fine-tile {
+  border-radius: 11px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.72), rgba(255,243,226,0.35));
+  box-shadow: 2px 2.5px 0 rgba(61,39,51,0.62), inset 0 1px 0 rgba(255,255,255,0.9), inset 0 -8px 14px rgba(201,79,109,0.06);
+}
+.name-plate {
+  border-radius: 7px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0) 55%);
+  box-shadow: 1.5px 2px 0 rgba(61,39,51,0.72), 0 4px 9px rgba(90,50,70,0.16), inset 0 1px 0 rgba(255,255,255,0.75);
+}
+.speech-bubble {
+  border-radius: 10px 10px 10px 3px;
+  background-image: linear-gradient(180deg, rgba(255,255,255,0.92), rgba(255,240,245,0.88));
+  box-shadow: 2px 2.5px 0 rgba(61,39,51,0.68), 0 6px 13px rgba(90,50,70,0.16), inset 0 1px 0 #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-bob, .anim-heart, .anim-wiggle, .anim-pop, .anim-fall,
+  .anim-clink-l, .anim-clink-r, .px-eye, .anim-bubble, .anim-drift,
+  .anim-twinkle, .anim-tick, .anim-sparkle, .lantern, .dust-mote,
+  .select-ring, .neon-sign, .street-walker, .street-car, .hud-coin,
+  [data-walking="1"] .px-leg-l, [data-walking="1"] .px-leg-r,
+  [data-walking="1"] .px-arm-l, [data-walking="1"] .px-arm-r,
+  .px-hair-sway, .px-skirt-sway,
+  [data-walking="1"] .px-hair-sway, [data-walking="1"] .px-skirt-sway {
+    animation: none;
+  }
+  .px-leg-l, .px-leg-r, .px-arm-l, .px-arm-r {
+    transform: none;
+  }
+  .dust-mote {
+    opacity: 0.5;
+  }
+  .red-thread {
+    animation: none;
+  }
+  .scene-flip {
+    transition: none;
+  }
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Scene clients shrink a touch on phones so ten of them (and their name
+   plates) fit the shop without stacking. */
+.scene-client-avatar .portrait-wrap {
+  /* --avatar-h scales the portrait by the client's real height
+     (0.92–1.09) so height differences read without deforming anyone.
+     Bust cutouts are square; the face stays large and readable. */
+  width: calc(clamp(54px, 14vw, 74px) * var(--avatar-h, 1)) !important;
+  height: auto !important;
+  aspect-ratio: 1 / 1.28;
+}
+.portrait-img {
+  -webkit-user-drag: none;
+}
+/* Every interactive element gets a visible keyboard focus ring. */
+button:focus-visible,
+input:focus-visible,
+[role="button"]:focus-visible {
+  outline: 3px solid var(--pink-dark);
+  outline-offset: 2px;
+}
+
+/* Warm pixel scrollbar so long tabs feel part of the shop. */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: #ffe8d6;
+  border-left: 2px solid rgba(58, 36, 48, 0.25);
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #ffb3c8, #ff5d8f 58%, #d6336c);
+  border: 1.5px solid rgba(61,39,51,0.88);
+  border-radius: 999px;
+}
+
+/* ============================================================
+   Art-direction layer: storybook light, colour narrative and
+   hand-painted depth over the pixel game. Everything here is
+   translucent overlay / filter work — layout, hit areas and
+   game logic are untouched.
+   ============================================================ */
+
+/* --- Scene colour grading by time of day -------------------
+   The whole room is graded like a film still: dawn is honeyed,
+   noon is clear, dusk goes blue-hour rose/violet, night is a
+   warm interior against indigo. Characters pick up matching
+   rim light so they sit in the same light as the room. */
+.art-scene {
+  isolation: isolate;
+}
+.art-scene[data-time="dawn"] .scene-grade {
+  background:
+    linear-gradient(112deg, rgba(255, 196, 110, 0.2), rgba(255, 214, 160, 0.04) 46%, rgba(150, 150, 190, 0.1)),
+    radial-gradient(ellipse 70% 58% at 24% 30%, rgba(255, 226, 170, 0.28), transparent 72%);
+}
+.art-scene[data-time="noon"] .scene-grade {
+  background:
+    linear-gradient(112deg, rgba(255, 244, 200, 0.13), rgba(255, 255, 255, 0) 48%, rgba(140, 170, 190, 0.07)),
+    radial-gradient(ellipse 72% 58% at 30% 24%, rgba(255, 250, 220, 0.2), transparent 72%);
+}
+.art-scene[data-time="dusk"] .scene-grade {
+  background:
+    linear-gradient(112deg, rgba(255, 150, 105, 0.2), rgba(214, 110, 140, 0.1) 44%, rgba(82, 76, 150, 0.22)),
+    radial-gradient(ellipse 66% 56% at 22% 34%, rgba(255, 178, 120, 0.3), transparent 72%),
+    radial-gradient(ellipse 58% 64% at 92% 18%, rgba(96, 92, 168, 0.24), transparent 74%);
+}
+.art-scene[data-time="night"] .scene-grade {
+  background:
+    linear-gradient(112deg, rgba(70, 66, 140, 0.2), rgba(52, 48, 110, 0.12) 46%, rgba(38, 34, 92, 0.26)),
+    radial-gradient(ellipse 62% 54% at 50% 36%, rgba(255, 205, 120, 0.16), transparent 72%);
+}
+.scene-grade {
+  mix-blend-mode: soft-light;
+  transition: opacity 0.9s ease;
+}
+/* A second, normal-blend wash carries the colour story where
+   soft-light is too polite (dusk / night). */
+.art-scene[data-time="dusk"] .scene-wash {
+  background: linear-gradient(180deg, rgba(112, 92, 168, 0.14), rgba(255, 150, 105, 0.1) 58%, rgba(90, 60, 110, 0.16));
+}
+.art-scene[data-time="night"] .scene-wash {
+  background: linear-gradient(180deg, rgba(43, 40, 102, 0.24), rgba(60, 52, 120, 0.12) 55%, rgba(30, 28, 78, 0.24));
+}
+.art-scene[data-time="dawn"] .scene-wash {
+  background: linear-gradient(180deg, rgba(255, 205, 140, 0.1), rgba(255, 226, 190, 0.04) 60%, rgba(190, 140, 120, 0.08));
+}
+.art-scene[data-time="noon"] .scene-wash {
+  background: linear-gradient(180deg, rgba(255, 250, 230, 0.05), rgba(255, 255, 255, 0) 60%, rgba(170, 150, 130, 0.05));
+}
+.scene-wash {
+  transition: opacity 0.9s ease;
+}
+
+/* Seasonal cast over the room: spring blush, summer clear,
+   autumn amber, winter pale blue. Kept faint — a memory of
+   the season outside the window, not a filter. */
+.art-scene[data-season="春"] .scene-season {
+  background: radial-gradient(ellipse 80% 60% at 18% 8%, rgba(248, 183, 201, 0.16), transparent 72%);
+}
+.art-scene[data-season="夏"] .scene-season {
+  background: radial-gradient(ellipse 80% 60% at 18% 8%, rgba(168, 216, 196, 0.13), transparent 72%);
+}
+.art-scene[data-season="秋"] .scene-season {
+  background: radial-gradient(ellipse 80% 60% at 18% 8%, rgba(240, 190, 126, 0.17), transparent 72%);
+}
+.art-scene[data-season="冬"] .scene-season {
+  background: radial-gradient(ellipse 80% 60% at 18% 8%, rgba(178, 200, 228, 0.16), transparent 72%);
+}
+
+/* Rim light: a warm key edge from the window side and a cool
+   fill from the room, tinted per time of day. Applied to the
+   bob wrapper so it follows every step without extra DOM. */
+.art-scene[data-time="dawn"] .scene-bob,
+.art-scene[data-time="noon"] .scene-bob {
+  filter: drop-shadow(-2px 0 2.5px rgba(255, 222, 160, 0.65)) drop-shadow(2px 0 2.5px rgba(150, 170, 200, 0.35));
+}
+.art-scene[data-time="dusk"] .scene-bob {
+  filter: drop-shadow(-2.5px 0 3px rgba(255, 166, 110, 0.75)) drop-shadow(2.5px 0 3px rgba(120, 110, 190, 0.5));
+}
+.art-scene[data-time="night"] .scene-bob {
+  filter: drop-shadow(-2px 0 3px rgba(255, 205, 120, 0.6)) drop-shadow(2px 0 3px rgba(96, 96, 180, 0.55));
+}
+.art-rim {
+  filter: drop-shadow(-2px 0 2.5px rgba(255, 222, 160, 0.55)) drop-shadow(2px 0 2.5px rgba(150, 170, 200, 0.3));
+}
+
+/* Volumetric window beams: two soft shafts with feathered
+   edges; dust motes already drift inside them. */
+.volumetric-beam {
+  clip-path: polygon(0 0, 30% 0, 100% 100%, 42% 100%);
+  background:
+    repeating-linear-gradient(115deg, rgba(255,255,255,0.1) 0 6px, transparent 6px 16px),
+    linear-gradient(115deg, rgba(255, 240, 196, 0.5), rgba(255, 240, 196, 0.12) 62%, rgba(255, 240, 196, 0));
+  filter: blur(1.2px);
+  mix-blend-mode: screen;
+}
+.volumetric-beam-2 {
+  clip-path: polygon(6% 0, 20% 0, 78% 100%, 40% 100%);
+  background: linear-gradient(115deg, rgba(255, 246, 214, 0.42), rgba(255, 246, 214, 0));
+  filter: blur(2px);
+  mix-blend-mode: screen;
+}
+
+/* Cloud shadow: a slow, soft dimming that crosses the room
+   the way real window light breathes. */
+@keyframes cloud-shadow-drift {
+  0%, 100% { transform: translateX(-16%) translateY(0); opacity: 0.5; }
+  50% { transform: translateX(20%) translateY(2%); opacity: 0.82; }
+}
+.cloud-shadow {
+  background:
+    radial-gradient(ellipse 52% 62% at 30% 34%, rgba(90, 80, 120, 0.1), transparent 72%),
+    radial-gradient(ellipse 44% 54% at 68% 58%, rgba(90, 80, 120, 0.08), transparent 72%);
+  animation: cloud-shadow-drift 26s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Ambient occlusion: corners, ceiling line and floor contact
+   fall off so furniture and people sit IN the room. */
+.ambient-ao {
+  box-shadow:
+    inset 0 26px 34px -18px rgba(90, 50, 60, 0.26),
+    inset 0 -30px 38px -16px rgba(90, 54, 34, 0.28),
+    inset 30px 0 38px -20px rgba(90, 50, 60, 0.23),
+    inset -30px 0 38px -20px rgba(90, 50, 60, 0.23);
+}
+
+/* Foreground depth: out-of-focus blossom branches frame the
+   lower corners; bokeh petals drift in front of the action. */
+.foreground-branch {
+  filter: blur(1.4px) saturate(0.9);
+  opacity: 0.42;
+}
+@keyframes bokeh-drift {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  16% { opacity: var(--bokeh-o, 0.5); }
+  58% { transform: translate(-14px, 30px) scale(1.06); opacity: var(--bokeh-o, 0.5); }
+  100% { transform: translate(-26px, 58px) scale(0.96); opacity: 0; }
+}
+.bokeh-petal {
+  display: block;
+  border-radius: 90% 8px 90% 8px;
+  background: radial-gradient(circle at 34% 28%, rgba(255, 240, 245, 0.95), rgba(255, 183, 201, 0.72) 58%, rgba(231, 145, 169, 0.5));
+  filter: blur(0.8px);
+  animation: bokeh-drift 11s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Window life: clouds slide past, light breathes. */
+@keyframes window-cloud-slide {
+  0% { transform: translateX(-14px); }
+  100% { transform: translateX(26px); }
+}
+.window-cloud {
+  animation: window-cloud-slide 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes lamp-breathe {
+  0%, 100% { opacity: var(--lamp-o, 0.85); }
+  50% { opacity: calc(var(--lamp-o, 0.85) * 0.82); }
+}
+.lamp-breathe {
+  animation: lamp-breathe 5.2s ease-in-out infinite;
+}
+
+/* The red thread as a silk ribbon: a soft outer glow, the
+   saturated core, and a travelling highlight. */
+.thread-ribbon-glow {
+  filter: drop-shadow(0 2px 5px rgba(255, 46, 99, 0.4));
+}
+.thread-ribbon-core {
+  filter: drop-shadow(0 1px 2px rgba(190, 24, 70, 0.5));
+}
+
+/* Focus pool under the date table / doorway: composition
+   quietly points at where the story is happening. */
+.focus-pool {
+  background: radial-gradient(ellipse 100% 100% at 50% 50%, rgba(255, 233, 190, 0.5), rgba(255, 233, 190, 0) 72%);
+  filter: blur(1px);
+  mix-blend-mode: screen;
+}
+
+/* --- Motif system: cloud scroll, blossom branch, red thread
+   A shared decorative vocabulary for panels, cards and modals. */
+.motif-cloud {
+  background-image:
+    radial-gradient(ellipse 34px 15px at 18px 10px, rgba(196, 120, 132, 0.14) 62%, transparent 64%),
+    radial-gradient(ellipse 26px 12px at 52px 14px, rgba(196, 120, 132, 0.11) 62%, transparent 64%),
+    radial-gradient(ellipse 30px 13px at 84px 9px, rgba(139, 172, 148, 0.13) 62%, transparent 64%);
+  background-size: 108px 26px;
+  background-repeat: repeat-x;
+}
+.motif-divider {
+  height: 14px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(196, 61, 104, 0.75) 0 2.2px, transparent 2.6px),
+    linear-gradient(90deg, transparent, rgba(196, 120, 132, 0.55) 22%, rgba(217, 164, 65, 0.65) 50%, rgba(196, 120, 132, 0.55) 78%, transparent);
+  background-size: 100% 100%, 100% 1.5px;
+  background-position: center, center;
+  background-repeat: no-repeat;
+}
+.card-ribbon {
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.34) 0 7px, transparent 7px 14px),
+    linear-gradient(90deg, var(--ribbon-a, #e79bb2), var(--ribbon-b, #f3c3d2) 55%, var(--ribbon-a, #e79bb2));
+  box-shadow: inset 0 -1.5px 0 rgba(80, 48, 63, 0.16), 0 2px 5px rgba(126, 72, 86, 0.14);
+}
+.quote-paper {
+  background:
+    radial-gradient(ellipse 70% 90% at 8% 0%, rgba(246, 201, 212, 0.32), transparent 74%),
+    repeating-linear-gradient(0deg, transparent 0 21px, rgba(196, 120, 132, 0.13) 21px 22px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 248, 238, 0.82));
+}
+.section-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.section-kicker::before,
+.section-kicker::after {
+  content: "";
+  width: 1.35rem;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(196, 120, 132, 0.75));
+}
+.section-kicker::after {
+  background: linear-gradient(90deg, rgba(196, 120, 132, 0.75), transparent);
+}
+
+/* Settlement staging: a painted backdrop arc + ground glow so
+   success / failure read as a little scene, not a flat card. */
+.settlement-stage {
+  background:
+    radial-gradient(ellipse 88% 62% at 50% -12%, rgba(255, 233, 190, 0.55), transparent 74%),
+    radial-gradient(ellipse 76% 34% at 50% 112%, rgba(246, 183, 201, 0.4), transparent 74%);
+}
+.settlement-stage-rain {
+  background:
+    radial-gradient(ellipse 88% 62% at 50% -12%, rgba(178, 200, 228, 0.42), transparent 74%),
+    radial-gradient(ellipse 76% 34% at 50% 112%, rgba(150, 160, 200, 0.34), transparent 74%);
+}
+@keyframes stage-glow-breathe {
+  0%, 100% { opacity: 0.82; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.045); }
+}
+.stage-glow {
+  animation: stage-glow-breathe 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cloud-shadow,
+  .bokeh-petal,
+  .window-cloud,
+  .lamp-breathe,
+  .stage-glow {
+    animation: none;
+  }
+  .bokeh-petal {
+    opacity: 0.35;
+  }
+}

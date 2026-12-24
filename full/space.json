@@ -1,0 +1,8 @@
+{
+  "description": "A pixel-style matchmaking agency game where the player matches characters, earns rewards for successful introductions, upgrades the agency, and follows couples' outcomes a year later.",
+  "entry": "client/dist/index.html",
+  "name": "婚恋介绍所游戏",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "hun-lian-jie-shao-suo-you-xi"
+}
