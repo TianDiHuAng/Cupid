@@ -13,6 +13,19 @@ import {
   resolveKnot,
   resolveCoupleChapter,
   resolveMainline,
+  setBrand,
+  upgradeNeighbor,
+  holdJointEvent,
+  hearNeighborStory,
+  trainStaff,
+  invest,
+  withdrawReserve,
+  readFinanceReport,
+  startChallenge,
+  claimChallenge,
+  holdAnnualFestival,
+  resolveBlockEvent,
+  startNewGamePlus,
   processTodos,
   readLetter,
   resolveStory,
@@ -480,6 +493,129 @@ export const Actions = {
     response: envelopeSchema,
     async handler(ctx, args) {
       return mutate(ctx, (state) => resolveMainline(state, args.choiceIndex));
+    },
+  }),
+
+  setBrand: defineAction({
+    description: "定品牌定位（高端精品/亲民走量/故事治愈）：首次免费，切换花装修费、口碑-2、30天冷却，各有客群费率取舍。",
+    request: z.object({ brand: z.enum(["premium", "volume", "healing"]) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => setBrand(state, args.brand));
+    },
+  }),
+
+  upgradeNeighbor: defineAction({
+    description: "升级与邻居店（花店/咖啡馆/书店/照相馆）的合作等级（0-3级），解锁联名活动与故事，月维护费随等级涨。",
+    request: z.object({ id: z.enum(["flower", "cafe", "book", "photo"]) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => upgradeNeighbor(state, args.id));
+    },
+  }),
+
+  holdJointEvent: defineAction({
+    description: "与邻居办联名活动（占1时段，两周一次）：涨口碑客流、一周成功率+5%，可能推荐客人进店。",
+    request: z.object({ id: z.enum(["flower", "cafe", "book", "photo"]) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => holdJointEvent(state, args.id));
+    },
+  }),
+
+  hearNeighborStory: defineAction({
+    description: "听邻居老板讲一段街区故事（占1时段，需合作等级够），涨好感与口碑。",
+    request: z.object({ id: z.enum(["flower", "cafe", "book", "photo"]) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => hearNeighborStory(state, args.id));
+    },
+  }),
+
+  trainStaff: defineAction({
+    description: "送员工培训涨经验升级并选专长（阿珍：金牌定价/读心术；大刘：劝说/售后管家）。",
+    request: z.object({
+      kind: z.enum(["eye", "talk"]),
+      spec: z.enum(["fees", "insight", "persuade", "care"]).optional(),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => trainStaff(state, args.kind, args.spec ?? ""));
+    },
+  }),
+
+  invest: defineAction({
+    description: "投资抉择（扩店预备金/员工培训/公益牵线30天结算，或存入储备金防现金流断裂），金额500/2000/5000。",
+    request: z.object({
+      kind: z.enum(["expand", "training", "charity", "reserve"]),
+      amount: z.union([z.literal(500), z.literal(2000), z.literal(5000)]),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => invest(state, args.kind, args.amount));
+    },
+  }),
+
+  withdrawReserve: defineAction({
+    description: "从储备金取回金币到店里现金。",
+    request: z.object({ amount: z.number().int().min(1).max(1000000) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => withdrawReserve(state, args.amount));
+    },
+  }),
+
+  readFinanceReport: defineAction({
+    description: "打开一份月度经营报表（到账/支出/净盈亏/撮合数）。",
+    request: z.object({ month: z.number().int().min(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => readFinanceReport(state, args.month));
+    },
+  }),
+
+  startChallenge: defineAction({
+    description: "接一个限时挑战目标（牵线/结婚/口碑/到账/无人离店），同时只能进行一个。",
+    request: z.object({ id: z.string().min(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => startChallenge(state, args.id));
+    },
+  }),
+
+  claimChallenge: defineAction({
+    description: "领取已达成挑战的奖励（金币、口碑与称号）。",
+    request: z.object({}),
+    response: envelopeSchema,
+    async handler(ctx) {
+      return mutate(ctx, (state) => claimChallenge(state));
+    },
+  }),
+
+  holdAnnualFestival: defineAction({
+    description: "办年度盛典（300金币+2时段）：请回本年情侣，涨口碑、收谢礼、邻居好感大涨。",
+    request: z.object({}),
+    response: envelopeSchema,
+    async handler(ctx) {
+      return mutate(ctx, (state) => holdAnnualFestival(state));
+    },
+  }),
+
+  resolveBlockEvent: defineAction({
+    description: "处理街区事件链抉择（修路/夜市/竞对/庙会/猫咪节/申遗），影响口碑客流与邻居好感。",
+    request: z.object({ choiceIndex: z.number().int().min(0).max(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => resolveBlockEvent(state, args.choiceIndex));
+    },
+  }),
+
+  startNewGamePlus: defineAction({
+    description: "开启新周目+（经营满一年/结婚3对/月老殿后）：保留图鉴称号信件与小幅加成，重新经营。",
+    request: z.object({}),
+    response: envelopeSchema,
+    async handler(ctx) {
+      return mutate(ctx, (state) => startNewGamePlus(state));
     },
   }),
 

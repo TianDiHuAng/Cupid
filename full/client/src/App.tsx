@@ -3079,6 +3079,13 @@ function ClientCard({
         )}
       </div>
       <div className="mt-2 border-t border-dashed border-[#d8a8b8] pt-1.5">
+        {(client.growthNote || client.referralFrom || client.returnCount > 0) && (
+          <p className="mb-1 text-[11px] font-bold text-[#0e7c66]">
+            {client.returnCount > 0 ? `🚪 二次进店（第 ${client.returnCount + 1} 次来）` : ""}
+            {client.referralFrom ? ` 👂 由 ${client.referralFrom} 介绍进店` : ""}
+            {client.growthNote ? ` 🌱 近况：${client.growthNote}` : ""}
+          </p>
+        )}
         <p className="text-[11px] font-bold">
           📖 小传《{client.bioTitle}》
           <span className="ml-1 text-[10px] font-bold text-[var(--dim)]">
@@ -3263,7 +3270,7 @@ function ClientCard({
 
 // ---------- Main app ----------
 
-type Tab = "shop" | "couples" | "story" | "upgrade" | "log";
+type Tab = "shop" | "couples" | "story" | "world" | "upgrade" | "log";
 
 
 export function App() {
@@ -3591,6 +3598,78 @@ export function App() {
     onSuccess: (env) => applyEnvelope(env),
     onError,
   });
+  const brandMut = useMutation({
+    mutationFn: (brand: "premium" | "volume" | "healing") => api.setBrand({ brand }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const neighborMut = useMutation({
+    mutationFn: (id: "flower" | "cafe" | "book" | "photo") => api.upgradeNeighbor({ id }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const jointMut = useMutation({
+    mutationFn: (id: "flower" | "cafe" | "book" | "photo") => api.holdJointEvent({ id }),
+    onSuccess: (env) => applyWithDoor(env),
+    onError,
+  });
+  const neighborStoryMut = useMutation({
+    mutationFn: (id: "flower" | "cafe" | "book" | "photo") => api.hearNeighborStory({ id }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const trainMut = useMutation({
+    mutationFn: (args: { kind: "eye" | "talk"; spec?: "fees" | "insight" | "persuade" | "care" }) =>
+      api.trainStaff(args),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const investMut = useMutation({
+    mutationFn: (args: { kind: "expand" | "training" | "charity" | "reserve"; amount: 500 | 2000 | 5000 }) =>
+      api.invest(args),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const withdrawMut = useMutation({
+    mutationFn: (amount: number) => api.withdrawReserve({ amount }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const reportMut = useMutation({
+    mutationFn: (month: number) => api.readFinanceReport({ month }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const challengeMut = useMutation({
+    mutationFn: (id: string) => api.startChallenge({ id }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const claimChallengeMut = useMutation({
+    mutationFn: () => api.claimChallenge({}),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const festivalMut = useMutation({
+    mutationFn: () => api.holdAnnualFestival({}),
+    onSuccess: (env) => applyWithDoor(env),
+    onError,
+  });
+  const blockMut = useMutation({
+    mutationFn: (choiceIndex: number) => api.resolveBlockEvent({ choiceIndex }),
+    onSuccess: (env) => applyWithDoor(env),
+    onError,
+  });
+  const ngPlusMut = useMutation({
+    mutationFn: () => api.startNewGamePlus({}),
+    onSuccess: (env) => {
+      applyEnvelope(env);
+      setSelected([]);
+      setHintIds([]);
+      setTab("world");
+    },
+    onError,
+  });
   const todosMut = useMutation({
     mutationFn: () => api.processTodos({}),
     onSuccess: (env) => applyEnvelope(env),
@@ -3624,7 +3703,11 @@ export function App() {
     negotiateMut.isPending || remedyMut.isPending || assignMut.isPending ||
     signMut.isPending || streakMut.isPending || periodMut.isPending || letterMut.isPending ||
     blessMut.isPending || storyMut.isPending || todosMut.isPending || ackMut.isPending ||
-    hearStoryMut.isPending || knotMut.isPending || coupleChapterMut.isPending || mainlineMut.isPending;
+    hearStoryMut.isPending || knotMut.isPending || coupleChapterMut.isPending || mainlineMut.isPending ||
+    brandMut.isPending || neighborMut.isPending || jointMut.isPending || neighborStoryMut.isPending ||
+    trainMut.isPending || investMut.isPending || withdrawMut.isPending || reportMut.isPending ||
+    challengeMut.isPending || claimChallengeMut.isPending || festivalMut.isPending || blockMut.isPending ||
+    ngPlusMut.isPending;
 
   const data = game.data;
   const state = data?.state;
@@ -3754,8 +3837,8 @@ export function App() {
       if (state?.pendingEvent || state?.pendingCoupleEvent || state?.pendingBuddyEvent) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      const tabs: Tab[] = ["shop", "couples", "story", "upgrade", "log"];
-      const idx = ["1", "2", "3", "4", "5"].indexOf(e.key);
+      const tabs: Tab[] = ["shop", "couples", "story", "world", "upgrade", "log"];
+      const idx = ["1", "2", "3", "4", "5", "6"].indexOf(e.key);
       if (idx >= 0) setTab(tabs[idx]!);
       else if (e.key === "n" || e.key === "N") {
         if (!busy && !state?.pendingDateEvent) advanceMut.mutate(1);
@@ -3819,6 +3902,9 @@ export function App() {
               (state.staff.talk ? 0.05 : 0) +
               (pkg === "premium" ? (premiumBalkKnown ? -0.04 : 0.06) : pkg === "subsidy" ? 0.05 : 0) +
               (state.pricing === "premium" ? -0.03 : 0) +
+              (state.thickness.brand === "premium" ? -0.01 : state.thickness.brand === "volume" ? 0.01 : 0) +
+              (state.thickness.brand === "healing" && selectedClients.some((c) => c.bioUnlocked >= 2) ? 0.02 : 0) +
+              (planId === "cafe" ? (state.thickness.neighbors.find((n) => n.id === "cafe")?.level ?? 0) * 0.01 : 0) +
               (state.threadBoostDay === state.day ? 0.08 : 0) +
               (activeSignOf(state)?.id === "redThread" ? 0.04 : activeSignOf(state)?.id === "gold" ? -0.03 : activeSignOf(state)?.id === "insight" ? -0.02 : 0) +
               rankOf(state).successAdj +
@@ -3864,7 +3950,10 @@ export function App() {
             (PRICING_INFO.find((x) => x.id === state.pricing)?.feeMul ?? 1) *
             (activeSignOf(state)?.id === "gold" ? 1.15 : activeSignOf(state)?.id === "redThread" || activeSignOf(state)?.id === "trust" ? 0.92 : 1) *
             rankOf(state).feeMul *
-            (state.story.decor.includes("azhenLedger") ? 1.02 : 1),
+            (state.story.decor.includes("azhenLedger") ? 1.02 : 1) *
+            (state.thickness.brand === "premium" ? 1.2 : state.thickness.brand === "volume" ? 0.85 : state.thickness.brand === "healing" ? 0.95 : 1) *
+            (1 + (state.thickness.neighbors.find((n) => n.id === "photo")?.level ?? 0) * 0.03) *
+            (1 + Math.min(0.06, state.thickness.legacy.ngPlus * 0.02)),
         ) + (pkg === "premium" ? (premiumBalkKnown ? 30 : 80) : 0)
       : 0;
   const pairVerdict =
@@ -4018,6 +4107,31 @@ export function App() {
       },
     });
   }
+  if (data.thickness?.pendingBlock) {
+    todos.push({
+      label: `${data.thickness.pendingBlock.title}：街区事件等你抉择`,
+      urgent: true,
+      onClick: () => setTab("world"),
+    });
+  }
+  if (data.thickness && data.thickness.annual.festivalYear > 0) {
+    todos.push({
+      label: `🎆 第 ${data.thickness.annual.festivalYear} 年年度盛典可办，去街区页`,
+      onClick: () => setTab("world"),
+    });
+  }
+  if (data.thickness?.challenges.some((c) => c.state === "claimable")) {
+    todos.push({ label: "🏆 挑战达成，去街区页领奖励", onClick: () => setTab("world") });
+  }
+  if (data.thickness && data.thickness.finance.unreadReports > 0) {
+    todos.push({
+      label: `🧾 ${data.thickness.finance.unreadReports} 份月度经营报表未读`,
+      onClick: () => setTab("world"),
+    });
+  }
+  if (!state.thickness.brand && state.day >= 3) {
+    todos.push({ label: "🏷️ 还没定品牌定位，去街区页三选一（首次免费）", onClick: () => setTab("world") });
+  }
   if (nextLvl && state.coins >= nextLvl.cost && state.reputation >= nextLvl.repReq) {
     todos.push({
       label: `⬆️ 可以升级为「${nextLvl.name}」了`,
@@ -4149,7 +4263,8 @@ export function App() {
               <div><dt className="inline font-bold">🏮 故事页</dt><dd className="inline">：店铺主线六章（姻缘墙来历→老街改造→竞对阿珍→店猫庙会→月老庙大典→街区新章）抉择影响口碑客流装饰；姻缘图谱看关系网点节点读小传；故事收集册集小传/主线/结局完成度，稀有故事有标记。情侣回访先做故事抉择再结算，羁绊影响结婚/生子/分手。</dd></div>
               <div><dt className="inline font-bold">📸 相册与姻缘墙</dt><dd className="inline">：成功合影、感谢信、喜帖都收进情侣页；周年纪念日 30 天内可祝福（1 时段 30 金币，羁绊+8、口碑+1、回赠谢礼）；姻缘墙集齐 5/15/30/60 件涨口碑。</dd></div>
               <div><dt className="inline font-bold">🔭 明日预告与离线</dt><dd className="inline">：推进时间前看明日来客概率、回访、委托与纪念日；离开 2 小时以上回来，店猫招客小费封顶到账（最多 120 金币，扣猫粮）。</dd></div>
-              <div><dt className="inline font-bold">⌨️ 快捷键</dt><dd className="inline">：1-5 切页签，N 推进到明天，G 一键处理待办，H 月老提示，? 数值说明。</dd></div>
+              <div><dt className="inline font-bold">⌨️ 快捷键</dt><dd className="inline">：1-6 切页签，N 推进到明天，G 一键处理待办，H 月老提示，? 数值说明。</dd></div>
+              <div><dt className="inline font-bold">🏘️ 街区厚度</dt><dd className="inline">：四家邻居合作升级/联名/听故事，互相推荐客人（维护费月结）；品牌三流派（高端精品/亲民走量/故事治愈）切换有费有冷却；员工经验专长；月报+现金流预警+储备金+四种投资；限时挑战、年度盛典年终报告、传承评级与新周目+；季节节日改变客群，客户会升职搬家心态转变，离店的可能二次进店，成了的情侣会介绍朋友来。</dd></div>
               <div><dt className="inline font-bold">🏠 房租与客流</dt><dd className="inline">：每 30 天交房租（+员工工资）；新客户约每周 2 位（广告 3 位），推进时间才会推门进店。</dd></div>
             </dl>
           </section>
@@ -5183,7 +5298,7 @@ export function App() {
                     <li key={line} className="px-tag bg-[#fff6d9] px-1.5 py-0.5 text-[11px] font-bold">{line}</li>
                   ))}
                 </ul>
-                <p className="mt-1 text-[10px] font-bold text-[var(--dim)]">快捷键：N 推进到明天 · G 一键处理待办 · H 月老提示 · 1-5 切页签</p>
+                <p className="mt-1 text-[10px] font-bold text-[var(--dim)]">快捷键：N 推进到明天 · G 一键处理待办 · H 月老提示 · 1-6 切页签</p>
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {(
@@ -5255,6 +5370,27 @@ export function App() {
             onReadLetter={(id) => letterMut.mutate(id)}
             onBless={(id) => blessMut.mutate(id)}
             onResolveChapter={(id, choiceIndex) => coupleChapterMut.mutate({ coupleId: id, choiceIndex })}
+          />
+        )}
+
+        {tab === "world" && data.thickness && (
+          <WorldTab
+            state={state}
+            view={data.thickness}
+            busy={busy}
+            onSetBrand={(brand) => brandMut.mutate(brand)}
+            onUpgradeNeighbor={(id) => neighborMut.mutate(id)}
+            onJoint={(id) => jointMut.mutate(id)}
+            onNeighborStory={(id) => neighborStoryMut.mutate(id)}
+            onTrain={(kind, spec) => trainMut.mutate({ kind, spec })}
+            onInvest={(kind, amount) => investMut.mutate({ kind, amount })}
+            onWithdraw={(amount) => withdrawMut.mutate(amount)}
+            onReadReport={(month) => reportMut.mutate(month)}
+            onStartChallenge={(id) => challengeMut.mutate(id)}
+            onClaimChallenge={() => claimChallengeMut.mutate()}
+            onFestival={() => festivalMut.mutate()}
+            onBlockEvent={(choiceIndex) => blockMut.mutate(choiceIndex)}
+            onNewGamePlus={() => ngPlusMut.mutate()}
           />
         )}
 
@@ -5688,14 +5824,15 @@ export function App() {
       )}
 
       {/* tab bar */}
-      <nav aria-label="游戏页签" className="grid grid-cols-5 gap-1.5 pb-2 pt-1">
+      <nav aria-label="游戏页签" className="grid grid-cols-6 gap-1 pb-2 pt-1">
         {(
           [
             { id: "shop", label: "🏪 店里", keyHint: "1" },
             { id: "couples", label: `💑 情侣${dueTotal > 0 ? ` (${dueTotal})` : ""}`, keyHint: "2" },
             { id: "story", label: "📖 故事", keyHint: "3" },
-            { id: "upgrade", label: "🏢 经营", keyHint: "4" },
-            { id: "log", label: "📜 记录", keyHint: "5" },
+            { id: "world", label: "🏘️ 街区", keyHint: "4" },
+            { id: "upgrade", label: "🏢 经营", keyHint: "5" },
+            { id: "log", label: "📜 记录", keyHint: "6" },
           ] as { id: Tab; label: string; keyHint: string }[]
         ).map((t) => {
           const badge =
@@ -5707,6 +5844,11 @@ export function App() {
                   ? (data.mainline && !data.mainline.lockedHint ? 1 : 0) +
                     state.couples.filter((c) => c.pendingChapter).length +
                     state.clients.filter((c) => c.knotState === "pending" && c.bioUnlocked >= 2).length
+                : t.id === "world"
+                  ? (data.thickness?.pendingBlock ? 1 : 0) +
+                    (data.thickness?.finance.unreadReports ?? 0) +
+                    (data.thickness?.challenges.some((c) => c.state === "claimable") ? 1 : 0) +
+                    (data.thickness && data.thickness.annual.festivalYear > 0 ? 1 : 0)
                 : t.id === "upgrade"
                   ? (periodClaimable ? 1 : 0) +
                     (state.day >= 7 && (["azhen", "cat", "regular"] as StoryLine[]).some((line) => !storyLockedReason(state, line)) ? 1 : 0)
@@ -5717,14 +5859,14 @@ export function App() {
             type="button"
             aria-keyshortcuts={t.keyHint}
             aria-pressed={tab === t.id}
-            className="px-btn px-1 py-2 text-sm"
+            className="px-btn px-0.5 py-2 text-[13px]"
             style={{ background: tab === t.id ? "linear-gradient(180deg,#ef8fab,#e75480 55%,#c43d68)" : "linear-gradient(180deg,#fffdf8,#f9ecdc)", color: tab === t.id ? "#fff" : undefined, textShadow: tab === t.id ? "0 1.5px 0 rgba(140,30,70,0.45)" : undefined, boxShadow: tab === t.id ? "2px 2.5px 0 rgba(80,48,63,0.6), 0 10px 20px rgba(196,61,104,0.3), inset 0 1.5px 0 rgba(255,255,255,0.55)" : undefined }}
             onClick={() => setTab(t.id)}
           >
-            <span className="relative inline-block">
+            <span className={`relative inline-block ${badge > 0 ? "pr-3.5" : ""}`}>
               {t.label}
               {badge > 0 && (
-                <span className="absolute -right-4 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full border border-white bg-[#e63946] px-0.5 text-[9px] font-bold text-white" aria-label={`待办${badge}项`}>
+                <span className="absolute -right-0.5 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full border border-white bg-[#e63946] px-0.5 text-[9px] font-bold text-white" aria-label={`待办${badge}项`}>
                   {badge}
                 </span>
               )}
@@ -7259,6 +7401,508 @@ function achievementsOf(state: GameState): Achievement[] {
         ]
       : []),
   ];
+}
+
+
+// ---------- Thickness pack: block / brand / finance / long game tab ----------
+
+type ThicknessView = NonNullable<Envelope["thickness"]>;
+
+const BRAND_INFO = [
+  { id: "premium" as const, name: "高端精品", icon: "👑", desc: "介绍费 +20%，新客更优质；客流 -10%，客户更挑剔（成功率 -1%）" },
+  { id: "volume" as const, name: "亲民走量", icon: "🛒", desc: "客流 +25%，新客耐心足，成功率 +1%；介绍费 -15%" },
+  { id: "healing" as const, name: "故事治愈", icon: "🕯️", desc: "听过小传的客户契合 +2、成功率 +2%，新客信任高，成了口碑多 +1；介绍费 -5%" },
+];
+const INVEST_INFO = [
+  { id: "expand" as const, name: "扩店预备金", icon: "🏗️", desc: "30天后连本带利（封顶+12%），期间客流慢慢涨" },
+  { id: "training" as const, name: "员工培训", icon: "🎓", desc: "30天后在岗员工经验大涨" },
+  { id: "charity" as const, name: "公益牵线", icon: "🪔", desc: "30天后结算口碑，计入捐赠称号" },
+  { id: "reserve" as const, name: "存入储备金", icon: "🏦", desc: "房租不够自动补，月息2%封顶60，随时取回" },
+];
+const SPEC_INFO: Record<string, { id: "fees" | "insight" | "persuade" | "care"; name: string }[]> = {
+  eye: [
+    { id: "fees", name: "金牌定价·费+5%" },
+    { id: "insight", name: "读心术·聊天省耐心" },
+  ],
+  talk: [
+    { id: "persuade", name: "三寸不烂之舌·劝说+10%" },
+    { id: "care", name: "售后管家·回访口碑+1" },
+  ],
+};
+const SPEC_NAMES: Record<string, string> = {
+  fees: "金牌定价", insight: "读心术", persuade: "三寸不烂之舌", care: "售后管家",
+};
+
+function WorldTab({
+  state,
+  view,
+  busy,
+  onSetBrand,
+  onUpgradeNeighbor,
+  onJoint,
+  onNeighborStory,
+  onTrain,
+  onInvest,
+  onWithdraw,
+  onReadReport,
+  onStartChallenge,
+  onClaimChallenge,
+  onFestival,
+  onBlockEvent,
+  onNewGamePlus,
+}: {
+  state: GameState;
+  view: ThicknessView;
+  busy: boolean;
+  onSetBrand: (brand: "premium" | "volume" | "healing") => void;
+  onUpgradeNeighbor: (id: "flower" | "cafe" | "book" | "photo") => void;
+  onJoint: (id: "flower" | "cafe" | "book" | "photo") => void;
+  onNeighborStory: (id: "flower" | "cafe" | "book" | "photo") => void;
+  onTrain: (kind: "eye" | "talk", spec?: "fees" | "insight" | "persuade" | "care") => void;
+  onInvest: (kind: "expand" | "training" | "charity" | "reserve", amount: 500 | 2000 | 5000) => void;
+  onWithdraw: (amount: number) => void;
+  onReadReport: (month: number) => void;
+  onStartChallenge: (id: string) => void;
+  onClaimChallenge: () => void;
+  onFestival: () => void;
+  onBlockEvent: (choiceIndex: number) => void;
+  onNewGamePlus: () => void;
+}) {
+  const [investAmount, setInvestAmount] = useState<500 | 2000 | 5000>(500);
+  const [confirmNg, setConfirmNg] = useState(false);
+  const t = state.thickness;
+  const fin = view.finance;
+  return (
+    <section aria-label="街区与经营厚度" className="flex flex-col gap-3">
+      <div
+        className="px-panel p-3"
+        style={{ background: "linear-gradient(180deg,#e8f6ff,#fdf3e3)" }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-pixel text-lg font-bold">
+            {view.season.icon} {view.season.name} · 老街生态
+          </h2>
+          {view.festival && (
+            <span className="px-chip bg-[#ffe3ec] px-2 py-0.5 text-xs font-bold">
+              {view.festival.icon} {view.festival.name}期间：成功率 +3%、客流更旺
+            </span>
+          )}
+          {view.legacy.ngPlus > 0 && (
+            <span className="px-chip bg-[#e8e3ff] px-2 py-0.5 text-xs font-bold">
+              🌙 第 {view.legacy.ngPlus + 1} 周目 · 介绍费 +{Math.min(6, view.legacy.ngPlus * 2)}%
+            </span>
+          )}
+        </div>
+        <p className="mt-1 text-sm text-[var(--dim)]">{view.season.desc}。季节和节日会改变谁推门进店、谁更受欢迎。</p>
+        <p className="mt-1 text-xs font-bold text-[var(--dim)]">
+          👂 口碑传播队列 {view.referralCount} 人在路上 · 🚪 离店老客户 {view.returnPoolCount} 位可能二次进店 ·
+          🌱 客户成长事件 {state.stats.growthEvents} 次 · 介绍进店 {state.stats.referralsIn} 人 · 二次进店 {state.stats.returnees} 人
+        </p>
+        {view.pendingBlock && (
+          <div className="mt-2 border-2 border-[var(--ink)] bg-[#fff6d9] p-2.5" role="group" aria-label={`街区事件：${view.pendingBlock.title}`}>
+            <p className="font-pixel font-bold">{view.pendingBlock.title}</p>
+            <p className="mt-0.5 text-sm leading-snug">{view.pendingBlock.text}</p>
+            <div className="mt-2 grid grid-cols-1 gap-1.5 min-[560px]:grid-cols-2">
+              {view.pendingBlock.choices.map((choice, i) => (
+                <button
+                  key={choice}
+                  type="button"
+                  className="px-btn bg-white px-2 py-2 text-left text-xs font-bold leading-snug"
+                  disabled={busy}
+                  onClick={() => onBlockEvent(i)}
+                  aria-label={`街区事件选择：${choice}`}
+                >
+                  {choice}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🏷️ 品牌定位（经营流派）</h3>
+        <p className="mb-2 text-xs text-[var(--dim)]">
+          {view.brand
+            ? `当前「${BRAND_INFO.find((b) => b.id === view.brand)?.name}」。切换需 ${fmt(view.brandSwitchCost)} 金币、口碑 -2，${state.day < view.brandSwitchReadyDay ? `第 ${view.brandSwitchReadyDay} 天后才能再换` : "现在可以换"}。`
+            : "还没定定位：第一次免费，定下来客群、费率和口碑打法都不一样。"}
+        </p>
+        <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-3" role="group" aria-label="品牌定位三选一">
+          {BRAND_INFO.map((brand) => {
+            const active = view.brand === brand.id;
+            const locked = !!view.brand && state.day < view.brandSwitchReadyDay;
+            return (
+              <button
+                key={brand.id}
+                type="button"
+                aria-pressed={active}
+                className="px-btn px-2 py-2 text-left text-xs leading-snug"
+                style={{ background: active ? "#ffe3ec" : "#fff" }}
+                disabled={busy || active || locked || (!!view.brand && state.coins < view.brandSwitchCost)}
+                onClick={() => onSetBrand(brand.id)}
+                aria-label={active ? `当前品牌定位${brand.name}` : `切换品牌定位为${brand.name}：${brand.desc}${view.brand ? `，切换费${view.brandSwitchCost}金币口碑减2` : "，首次免费"}`}
+              >
+                <span className="block text-sm font-bold">
+                  {brand.icon} {brand.name}
+                  {active ? " · 当前" : ""}
+                </span>
+                <span className="block text-[var(--dim)]">{brand.desc}</span>
+                {!active && (
+                  <span className="block font-bold text-[var(--pink-dark)]">
+                    {locked
+                      ? `冷却中，第 ${view.brandSwitchReadyDay} 天可换`
+                      : view.brand
+                        ? state.coins < view.brandSwitchCost
+                          ? `切换费还差 ${fmt(view.brandSwitchCost - state.coins)}`
+                          : `切换 · ${fmt(view.brandSwitchCost)}金币 · 口碑-2`
+                        : "首次定定位 · 免费"}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🏘️ 街区邻居（合作生态）</h3>
+        <p className="mb-2 text-xs text-[var(--dim)]">
+          花店、咖啡馆、书店、照相馆：合作升级解锁联名活动和邻居故事，互相推荐客人；维护费每月随房租结算（每级 25 金币）。
+          已办联名 {state.stats.neighborJoints} 次。
+        </p>
+        <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
+          {view.neighbors.map((n) => {
+            const id = n.id as "flower" | "cafe" | "book" | "photo";
+            const jointReady = state.day >= n.jointReadyDay;
+            return (
+              <article key={n.id} className="border-2 border-[var(--ink)] bg-white p-2.5" aria-label={`${n.name}合作等级${n.level}`}>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="font-bold">
+                    {n.icon} {n.name}
+                  </p>
+                  <span className="px-chip bg-[#fff6d9] px-1.5 py-0.5 text-[11px] font-bold">
+                    {n.level === 0 ? "未合作" : `合作 Lv.${n.level}`}
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--dim)]">
+                    好感 {n.favor} · 推荐客人 {n.referrals} 位{n.upkeep ? ` · 维护 ${n.upkeep}/月` : ""}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs font-bold text-[var(--dim)]">{n.owner}</p>
+                <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{n.desc}</p>
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    className="px-btn px-1.5 py-1.5 text-[11px] leading-tight"
+                    style={{ background: n.level >= 3 ? "#d8f3e8" : "var(--gold)" }}
+                    disabled={busy || n.level >= 3 || state.coins < n.upgradeCost}
+                    onClick={() => onUpgradeNeighbor(id)}
+                    aria-label={n.level >= 3 ? `${n.name}已深度联名` : `升级与${n.name}合作到${n.level + 1}级，${n.upgradeCost}金币`}
+                  >
+                    {n.level >= 3 ? "✓ 深度联名" : state.coins < n.upgradeCost ? `还差 ${fmt(n.upgradeCost - state.coins)}` : `${n.level === 0 ? "建立合作" : "升级合作"} · ${fmt(n.upgradeCost)}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="px-btn bg-[#ffe3ec] px-1.5 py-1.5 text-[11px] leading-tight"
+                    disabled={busy || n.level < 1 || !jointReady || state.coins < n.jointCost || state.slotsLeft < 1}
+                    onClick={() => onJoint(id)}
+                    aria-label={`与${n.name}办联名活动，${n.jointCost}金币占1时段${n.level < 1 ? "，需先建立合作" : !jointReady ? `，第${n.jointReadyDay}天可再办` : ""}`}
+                  >
+                    {n.level < 1 ? "联名需先合作" : !jointReady ? `联名冷却至第${n.jointReadyDay}天` : state.slotsLeft < 1 ? "时段不够" : `办联名 · ${n.jointCost}金币`}
+                  </button>
+                  <button
+                    type="button"
+                    className="px-btn bg-[#e8e3ff] px-1.5 py-1.5 text-[11px] leading-tight"
+                    disabled={busy || n.storyStage >= 3 || n.level < n.storyStage + 1 || state.slotsLeft < 1}
+                    onClick={() => onNeighborStory(id)}
+                    aria-label={`${n.nextStory}，占1时段`}
+                  >
+                    {n.storyStage >= 3 ? "✓ 故事听完" : n.level < n.storyStage + 1 ? `故事需合作Lv.${n.storyStage + 1}` : `听故事 ${n.storyStage + 1}/3 · 1时段`}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🎓 员工成长与专长</h3>
+        <p className="mb-2 text-xs text-[var(--dim)]">
+          撮合、回访、聊天都涨经验；阿珍每级介绍费 +1%，大刘每级成功率 +0.5%（封顶 Lv.5）。培训涨经验并可选专长。
+        </p>
+        <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
+          {view.staffGrowth.map((sg) => {
+            const kind = sg.kind as "eye" | "talk";
+            return (
+              <div key={sg.kind} className="border-2 border-[var(--ink)] bg-white p-2.5">
+                <p className="font-bold">
+                  {sg.name} · Lv.{sg.level}
+                  {sg.spec ? ` · 专长「${SPEC_NAMES[sg.spec] ?? sg.spec}」` : ""}
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--dim)]">
+                  {sg.hired
+                    ? `经验 ${sg.xp}${sg.level < 5 ? ` / ${sg.nextXp} 升 Lv.${sg.level + 1}` : "（满级）"}`
+                    : "还没聘请，去经营页聘请后才能培养"}
+                </p>
+                {sg.hired && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className="px-btn bg-[var(--gold)] px-2 py-1.5 text-xs"
+                      disabled={busy || state.coins < sg.trainCost || (sg.level >= 5 && !!sg.spec)}
+                      onClick={() => onTrain(kind)}
+                      aria-label={`送${sg.name}培训，${sg.trainCost}金币经验加60`}
+                    >
+                      {sg.level >= 5 && sg.spec ? "✓ 满级专长" : state.coins < sg.trainCost ? `培训还差 ${fmt(sg.trainCost - state.coins)}` : `培训 · ${fmt(sg.trainCost)}金币`}
+                    </button>
+                    {(SPEC_INFO[sg.kind] ?? []).map((spec) => (
+                      <button
+                        key={spec.id}
+                        type="button"
+                        aria-pressed={sg.spec === spec.id}
+                        className="px-btn px-2 py-1.5 text-xs"
+                        style={{ background: sg.spec === spec.id ? "#d8f3e8" : "#fff" }}
+                        disabled={busy || sg.spec === spec.id || state.coins < sg.trainCost}
+                        onClick={() => onTrain(kind, spec.id)}
+                        aria-label={`培训${sg.name}并选专长${spec.name}，${sg.trainCost}金币`}
+                      >
+                        {spec.name}
+                        {sg.spec === spec.id ? " ✓" : ""}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🧾 财务厚度（月报 · 现金流 · 投资）</h3>
+        <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+          <span className="px-chip bg-[#d8f3e8] px-2 py-1">本月到账 {fmt(fin.monthIncome)}</span>
+          <span className="px-chip bg-[#ffe0e0] px-2 py-1">本月支出 {fmt(fin.monthExpense)}</span>
+          <span className="px-chip bg-white px-2 py-1">
+            本月撮合 {fin.monthSuccesses} 成 / {fin.monthFailures} 败
+          </span>
+          <span className="px-chip bg-[#fff6d9] px-2 py-1">🏦 储备金 {fmt(fin.reserve)}</span>
+          <span className="px-chip bg-white px-2 py-1">
+            第 {fin.nextRentDay} 天支出 {fmt(fin.nextRentDue)}（房租+工资+维护）
+          </span>
+        </div>
+        {fin.cashWarning && (
+          <p className="mt-2 border-[1.5px] border-[var(--ink)] bg-[#fff6d9] px-2 py-1.5 text-xs font-bold" role="status">
+            {fin.cashWarning}
+          </p>
+        )}
+        {t.finance.investments.length > 0 && (
+          <p className="mt-2 text-xs font-bold text-[var(--dim)]">
+            运作中投资：
+            {t.finance.investments
+              .map((i) => `${INVEST_INFO.find((x) => x.id === i.kind)?.name ?? i.kind} ${fmt(i.amount)}（第 ${i.readyDay} 天结算）`)
+              .join("；")}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="投资金额">
+          <span className="text-xs font-bold">投资金额</span>
+          {([500, 2000, 5000] as const).map((amount) => (
+            <button
+              key={amount}
+              type="button"
+              aria-pressed={investAmount === amount}
+              className="px-btn px-2 py-1 text-xs"
+              style={{ background: investAmount === amount ? "#ffe3ec" : "#fff" }}
+              onClick={() => setInvestAmount(amount)}
+            >
+              {fmt(amount)}金币
+            </button>
+          ))}
+          {fin.reserve > 0 && (
+            <button
+              type="button"
+              className="px-btn bg-white px-2 py-1 text-xs"
+              disabled={busy}
+              onClick={() => onWithdraw(fin.reserve)}
+              aria-label={`取回全部储备金${fin.reserve}金币`}
+            >
+              取回储备 {fmt(fin.reserve)}
+            </button>
+          )}
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {INVEST_INFO.map((inv) => {
+            const active = inv.id !== "reserve" && t.finance.investments.some((i) => i.kind === inv.id);
+            return (
+              <button
+                key={inv.id}
+                type="button"
+                className="px-btn px-2 py-2 text-left text-xs leading-snug"
+                style={{ background: active ? "#d8f3e8" : "#fff" }}
+                disabled={busy || active || state.coins < investAmount}
+                onClick={() => onInvest(inv.id, investAmount)}
+                aria-label={`${inv.name}投资${investAmount}金币：${inv.desc}${active ? "，已有一笔运作中" : ""}`}
+              >
+                <span className="block text-sm font-bold">
+                  {inv.icon} {inv.name}
+                  {active ? " · 运作中" : ""}
+                </span>
+                <span className="block text-[var(--dim)]">{inv.desc}</span>
+                <span className="block font-bold text-[var(--pink-dark)]">
+                  {active ? "等到期结算" : state.coins < investAmount ? `金币还差 ${fmt(investAmount - state.coins)}` : `投入 ${fmt(investAmount)}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {t.finance.reports.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-bold">
+              月度经营报表{fin.unreadReports > 0 ? `（${fin.unreadReports} 份未读）` : ""}
+            </p>
+            <ul className="mt-1 flex flex-col gap-1.5">
+              {t.finance.reports.slice(0, 6).map((r) => (
+                <li
+                  key={r.month}
+                  className="fine-tile flex flex-wrap items-center gap-x-2 gap-y-1 border-[1.5px] border-[var(--ink)] px-2.5 py-1.5 text-xs"
+                  style={{ background: r.read ? "#fff" : "#fff6d9" }}
+                >
+                  <b>第 {r.month} 月</b>
+                  <span>
+                    到账 {fmt(r.income)} · 支出 {fmt(r.expense)} · 净{r.net >= 0 ? "赚" : "亏"} {fmt(Math.abs(r.net))} · 撮合 {r.successes} 成
+                  </span>
+                  <button
+                    type="button"
+                    className="px-btn ml-auto bg-white px-2 py-1 text-[11px]"
+                    disabled={busy}
+                    onClick={() => onReadReport(r.month)}
+                    aria-label={`打开第${r.month}月经营报表`}
+                  >
+                    {r.read ? "再看一遍" : "打开月报"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🏆 挑战目标（限时 · 困难条件）</h3>
+        <p className="mb-2 text-xs text-[var(--dim)]">同时只能接一个，过期无惩罚；完成得金币、口碑和专属称号。已完成 {state.stats.challengesDone} 个。</p>
+        <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-2">
+          {view.challenges.map((c) => (
+            <div
+              key={c.id}
+              className="border-2 border-[var(--ink)] p-2.5"
+              style={{ background: c.state === "done" ? "#d8f3e8" : c.state === "claimable" ? "#fff6d9" : "#fff", opacity: c.state === "locked" ? 0.62 : 1 }}
+            >
+              <p className="font-bold">
+                {c.icon} {c.name}
+                {c.state === "done" ? " ✓ 已完成" : ""}
+              </p>
+              <p className="mt-0.5 text-xs text-[var(--dim)]">
+                {c.desc} · 奖励 {fmt(c.rewardCoins)} 金币 + 口碑 {c.rewardRep}
+              </p>
+              {(c.state === "active" || c.state === "claimable") && (
+                <p className="mt-1 text-xs font-bold text-[var(--pink-dark)]">
+                  进度 {fmt(Math.min(c.progress, c.target))}/{fmt(c.target)} · 截止第 {c.deadlineDay} 天（还剩 {Math.max(0, c.deadlineDay - state.day)} 天）
+                </p>
+              )}
+              {c.state === "available" && (
+                <button
+                  type="button"
+                  className="px-btn mt-2 bg-[var(--pink)] px-3 py-1.5 text-sm text-white"
+                  disabled={busy}
+                  onClick={() => onStartChallenge(c.id)}
+                  aria-label={`接下挑战${c.name}：${c.desc}`}
+                >
+                  接下挑战（{c.days}天）
+                </button>
+              )}
+              {c.state === "claimable" && (
+                <button
+                  type="button"
+                  className="px-btn mt-2 bg-[var(--gold)] px-3 py-1.5 text-sm"
+                  disabled={busy}
+                  onClick={onClaimChallenge}
+                  aria-label={`领取挑战${c.name}奖励${c.rewardCoins}金币口碑${c.rewardRep}`}
+                >
+                  🎁 领取奖励 {fmt(c.rewardCoins)}金币
+                </button>
+              )}
+              {c.state === "locked" && <p className="mt-1 text-xs font-bold text-[var(--dim)]">先完成进行中的挑战</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🎆 年度盛典与年终报告</h3>
+        <p className="text-sm text-[var(--dim)]">
+          第 {view.annual.year} 年进行中：本年已撮合 {view.annual.yearSuccesses} 对，距年终 {view.annual.daysLeft} 天。
+          年终出报告并评选（6 对新锐 / 12 对人气 / 20 对年度金牌），之后可办年度盛典。
+        </p>
+        {t.annual.reports.length > 0 && (
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {t.annual.reports.slice(0, 4).map((r) => (
+              <li key={r.year} className="fine-tile border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 text-xs">
+                <b>第 {r.year} 年年终报告</b>：撮合 {r.successes} 对 · 结婚 {r.married} 对 · 评级「{r.grade}」
+                {r.title ? ` · ${r.title}` : ""} · {r.festivalHeld ? "盛典已办 ✓" : "盛典未办"}
+              </li>
+            ))}
+          </ul>
+        )}
+        {view.annual.festivalYear > 0 && (
+          <button
+            type="button"
+            className="px-btn mt-2 bg-[var(--pink)] px-4 py-2 text-sm text-white"
+            disabled={busy || state.coins < view.annual.festivalCost || state.slotsLeft < 2}
+            onClick={onFestival}
+            aria-label={`办第${view.annual.festivalYear}年年度盛典，300金币占2时段`}
+          >
+            {state.slotsLeft < 2
+              ? "时段不够（需 2 个）"
+              : state.coins < view.annual.festivalCost
+                ? `盛典还差 ${fmt(view.annual.festivalCost - state.coins)} 金币`
+                : `🎆 办第 ${view.annual.festivalYear} 年年度盛典 · 300金币+2时段`}
+          </button>
+        )}
+      </div>
+
+      <div className="px-panel p-3">
+        <h3 className="font-pixel mb-1 font-bold">🌙 传承评价与新周目+</h3>
+        <p className="text-sm">
+          当前传承评级 <b>「{view.legacy.grade}」</b>（传承分 {fmt(view.legacy.score)}：撮合、结婚、宝宝、口碑、等级、图鉴、挑战、捐赠综合）。
+        </p>
+        <p className="mt-1 text-xs text-[var(--dim)]">{view.legacy.hint}。已办盛典 {state.stats.festivalsHeld} 次 · 街区事件 {state.stats.blockEvents} 次。</p>
+        {view.legacy.eligible &&
+          (confirmNg ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="text-sm font-bold">开启新周目+？店面、金币、客户重置，图鉴/称号/信件保留。</p>
+              <button
+                type="button"
+                className="px-btn bg-[var(--pink)] px-3 py-1.5 text-sm text-white"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmNg(false);
+                  onNewGamePlus();
+                }}
+              >
+                确定开启新周目+
+              </button>
+              <button type="button" className="px-btn bg-white px-3 py-1.5 text-sm" onClick={() => setConfirmNg(false)}>
+                再想想
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="px-btn mt-2 bg-[#e8e3ff] px-3 py-1.5 text-sm" disabled={busy} onClick={() => setConfirmNg(true)}>
+              🌙 开启新周目+（保留图鉴称号）
+            </button>
+          ))}
+      </div>
+    </section>
+  );
 }
 
 function LogTab({ state }: { state: GameState }) {
