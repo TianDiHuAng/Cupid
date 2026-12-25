@@ -2,10 +2,10 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { eq } from "drizzle-orm";
 import * as schema from "./schema";
 import {
-  advanceDay, allPairs, chooseFortune, chooseGoal, claimBuddyFollowup, claimFollowup,
-  digStory, introduce, newGame, normalizeState, petCat, resolveEvent, resolveStoryEvent,
-  talkClient, todoCount, upgrade,
-  type ActionResult, type GameState, type ViewMode,
+  advanceDay, allPairs, chooseBrand, chooseFortune, chooseGoal, claimBuddyFollowup, claimFollowup,
+  cooperateNeighbor, digStory, introduce, newGame, normalizeState, petCat, resolveEvent,
+  resolveStoryEvent, talkClient, todoCount, upgrade,
+  type ActionResult, type BrandKind, type GameState, type NeighborId, type ViewMode,
 } from "./game";
 
 const envelopeSchema = z.object({
@@ -79,6 +79,18 @@ export const Actions = {
     request: z.object({ index: z.number().int().min(0).max(2) }),
     response: envelopeSchema,
     handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => chooseFortune(s, args.index)),
+  }),
+  chooseBrand: defineAction({
+    description: "品牌定位三选一取舍：温情小店成功率+4%但介绍费-10%、高端会馆介绍费+25%但租金高新客没耐心、高效红娘每天多1时段但成功率-5%；首次免费，换定位花300金币。",
+    request: z.object({ kind: z.enum(["warm", "elite", "swift"]) }),
+    response: envelopeSchema,
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => chooseBrand(s, args.kind as BrandKind)),
+  }),
+  cooperateNeighbor: defineAction({
+    description: "花金币+1时段与街区邻居（花店/咖啡馆/书店）深化合作升一级（最高3级）：联名加成生效，邻居还会推荐信任更高的客人进店。",
+    request: z.object({ neighborId: z.enum(["florist", "cafe", "bookstore"]) }),
+    response: envelopeSchema,
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => cooperateNeighbor(s, args.neighborId as NeighborId)),
   }),
   chooseGoal: defineAction({
     description: "从三个每日目标里选一个作为今日目标，达成有金币口碑奖励。",

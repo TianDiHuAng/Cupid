@@ -1,6 +1,8 @@
 // Client-side mirror of the server game state shapes (server/src/game.ts).
 export type Gender = "f" | "m";
 export type ViewMode = "mini" | "side" | "wide";
+export type BrandKind = "warm" | "elite" | "swift";
+export type NeighborId = "florist" | "cafe" | "bookstore";
 
 export interface ClientStory {
   title: string;
@@ -38,6 +40,77 @@ export interface Client {
   hasStoryEvent: boolean;
   storyEventDone: boolean;
   storyAttempted: boolean;
+  interactions: number;
+  visits: number;
+  source: string | null;
+  growthNote: string | null;
+  growthLevel: number;
+}
+
+export interface Neighbor {
+  id: NeighborId;
+  level: number;
+  referrals: number;
+  earned: number;
+}
+
+export interface Alumni {
+  client: Client;
+  leftDay: number;
+  returnDay: number;
+  reason: string;
+}
+
+export interface PeriodBase {
+  day: number;
+  coins: number;
+  reputation: number;
+  matched: number;
+  failed: number;
+  buddies: number;
+  chats: number;
+  stories: number;
+  earned: number;
+}
+
+export interface MonthlyReport {
+  id: string;
+  label: string;
+  day: number;
+  matched: number;
+  failed: number;
+  buddies: number;
+  chats: number;
+  stories: number;
+  arrivals: number;
+  left: number;
+  returned: number;
+  feeIncome: number;
+  coinsDelta: number;
+  repDelta: number;
+  rating: "S" | "A" | "B" | "C";
+  title: string;
+  suggestion: string;
+  bonus: number;
+}
+
+export interface AnnualReport {
+  id: string;
+  label: string;
+  day: number;
+  matched: number;
+  married: number;
+  broken: number;
+  buddies: number;
+  stories: number;
+  letters: number;
+  feeIncome: number;
+  coinsDelta: number;
+  repDelta: number;
+  bestCouple: string | null;
+  title: string;
+  summary: string;
+  bonus: number;
 }
 
 export interface Couple {
@@ -53,6 +126,8 @@ export interface Couple {
   status: "together" | "married" | "broken";
   fee: number;
   storyLine: string;
+  aSnapshot?: Client;
+  bSnapshot?: Client;
 }
 
 export interface Buddy {
@@ -148,6 +223,18 @@ export interface GameState {
   tomorrow: { arrivals: number; vip: boolean } | null;
   storyBook: StoryBookEntry[];
   storyEvent: StoryEvent | null;
+  brand: BrandKind | null;
+  brandSinceDay: number;
+  neighbors: Neighbor[];
+  pendingReferrals: NeighborId[];
+  alumni: Alumni[];
+  monthBase: PeriodBase;
+  yearBase: PeriodBase;
+  periodArrivals: number;
+  periodLeft: number;
+  periodReturned: number;
+  monthlyReports: MonthlyReport[];
+  annualReports: AnnualReport[];
 }
 
 export interface PairInfo {
@@ -199,6 +286,51 @@ export const VENUES = [
 
 export const FOLLOWUP_DAYS = [30, 180, 365];
 export const FOLLOWUP_LABELS = ["满月", "半年", "一年"];
+
+export const BRANDS: { id: BrandKind; name: string; icon: string; pros: string; cons: string }[] = [
+  { id: "warm", name: "温情小店", icon: "🌸", pros: "介绍成功率 +4%，聊天深挖信任 +2，回访更稳", cons: "介绍费 −10%" },
+  { id: "elite", name: "高端会馆", icon: "👑", pros: "介绍费 +25%，VIP 客人更常登门", cons: "周租金 +60，新客耐心 −2 天" },
+  { id: "swift", name: "高效红娘", icon: "⚡", pros: "每天多 1 个时段（共 5 个）", cons: "介绍成功率 −5%，聊天深挖信任 −2" },
+];
+
+export const REBRAND_COST = 300;
+
+export const NEIGHBOR_DEFS: {
+  id: NeighborId; shop: string; owner: string; icon: string;
+  effect: string; costs: number[];
+}[] = [
+  {
+    id: "florist", shop: "街角花店", owner: "阿婆", icon: "💐",
+    effect: "联名花束：介绍成功率 +2%/级，牵成另有花束分成 +15 金币/级",
+    costs: [120, 260, 480],
+  },
+  {
+    id: "cafe", shop: "巷口咖啡馆", owner: "老板娘", icon: "☕",
+    effect: "联名场子：去咖啡馆约会成功率 +3%/级，推荐的客人更信任你",
+    costs: [120, 260, 480],
+  },
+  {
+    id: "bookstore", shop: "旧书店", owner: "店主老周", icon: "📚",
+    effect: "故事沙龙：聊天深挖信任 +2/级，故事溢价 +10 金币/级",
+    costs: [120, 260, 480],
+  },
+];
+
+export function neighborLevel(state: GameState, id: NeighborId): number {
+  return state.neighbors?.find((n) => n.id === id)?.level ?? 0;
+}
+
+export function slotsPerDay(state: GameState): number {
+  return state.brand === "swift" ? 5 : 4;
+}
+
+/** 熟客成长标签： based on how much you've actually interacted. */
+export function growthBadge(c: Client): string | null {
+  if (c.visits >= 2) return "🔁 回流老客";
+  if (c.interactions >= 6 || c.trust >= 85) return "🌿 老朋友";
+  if (c.interactions >= 3) return "🌱 熟客";
+  return null;
+}
 
 export const STORY_CHAPTERS = ["来历", "心结", "愿望"];
 export const FOLLOWUP_DILEMMAS = [

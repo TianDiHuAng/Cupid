@@ -5,8 +5,10 @@ import { api } from "./api";
 import { portraitSrc } from "./portraits";
 import { ShopScene } from "./scene";
 import {
-  FOLLOWUP_DAYS, FOLLOWUP_DILEMMAS, FOLLOWUP_LABELS, LEVELS, STORY_CHAPTERS, VENUES,
-  type ActionResult, type Client, type Envelope, type GameState, type PairInfo, type ViewMode,
+  BRANDS, FOLLOWUP_DAYS, FOLLOWUP_DILEMMAS, FOLLOWUP_LABELS, LEVELS, NEIGHBOR_DEFS,
+  REBRAND_COST, STORY_CHAPTERS, VENUES, growthBadge, neighborLevel, slotsPerDay,
+  type ActionResult, type BrandKind, type Client, type Envelope, type GameState,
+  type NeighborId, type PairInfo, type ViewMode,
 } from "./types";
 
 const MODES: { id: ViewMode; label: string; icon: string }[] = [
@@ -67,6 +69,7 @@ export function App() {
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem("sidebar-sound") !== "off");
   const [confirmReset, setConfirmReset] = useState(false);
   const [sortBy, setSortBy] = useState<"arrive" | "patience" | "trust">("arrive");
+  const [seenReports, setSeenReports] = useState(() => Number(localStorage.getItem("sidebar-seen-reports") ?? 0));
 
   const data = query.data;
   const state: GameState | undefined = data?.state;
@@ -88,7 +91,7 @@ export function App() {
     queryClient.setQueryData(["game"], env);
     const r = env.result;
     if (!r || !r.title) return;
-    if (["match", "match-fail", "buddy", "buddy-fail", "followup", "followup-bad", "buddy-followup", "buddy-followup-bad", "upgrade", "story", "story-event"].includes(r.kind)) {
+    if (["match", "match-fail", "buddy", "buddy-fail", "followup", "followup-bad", "buddy-followup", "buddy-followup-bad", "upgrade", "story", "story-event", "brand", "neighbor"].includes(r.kind)) {
       setResultModal(r);
       beep(r.tone === "good" ? "good" : r.tone === "bad" ? "bad" : "click");
       if (r.kind === "match" || r.kind === "buddy") setSelected([]);
@@ -169,6 +172,10 @@ export function App() {
     sortBy === "patience" ? a.patience - b.patience : sortBy === "trust" ? b.trust - a.trust : a.arrivedDay - b.arrivedDay,
   );
   const venueInfo = VENUES.find((v) => v.id === venue) ?? VENUES[0]!;
+  const brandInfo = BRANDS.find((b) => b.id === state.brand);
+  const reportCount = state.monthlyReports.length + state.annualReports.length;
+  const unseenReports = Math.max(0, reportCount - seenReports);
+  const returningTomorrow = state.alumni.filter((a) => a.returnDay === state.day + 1);
 
   const petCat = () => {
     setCatHappy(true);
@@ -180,10 +187,11 @@ export function App() {
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <p className="font-sign text-[15px] font-bold leading-tight">❤ {level.name}</p>
-        <p className="shrink-0 text-xs text-[var(--dim)]">第 {state.day} 天 · 时段 {"●".repeat(state.slots)}{"○".repeat(Math.max(0, 4 - state.slots))}</p>
+        <p className="shrink-0 text-xs text-[var(--dim)]">第 {state.day} 天 · 时段 {"●".repeat(state.slots)}{"○".repeat(Math.max(0, slotsPerDay(state) - state.slots))}</p>
       </div>
       <p className="mt-0.5 text-xs text-[var(--dim)]">
         🪙 {state.coins} 金币 · 口碑 {state.reputation} · 情侣 {state.stats.matched} 对
+        {brandInfo && <span> · {brandInfo.icon}{brandInfo.name}</span>}
         {state.streak > 0 && <span className="font-bold text-[var(--accent)]"> · 🔥连营 {state.streak} 天</span>}
         {state.combo >= 2 && <span className="font-bold text-[var(--accent)]"> · ⚡连击 ×{state.combo}</span>}
         {state.fortune && <span> · {state.fortune.label}</span>}
@@ -206,6 +214,40 @@ export function App() {
       </div>
     </div>
   );
+
+  const brandOptions = (compact: boolean) => (
+    <div className={`mt-2 grid gap-1.5 ${compact ? "grid-cols-3" : "grid-cols-1"}`}>
+      {BRANDS.map((b) => {
+        const active = state.brand === b.id;
+        const cost = state.brand && !active ? REBRAND_COST : 0;
+        return (
+          <button
+            key={b.id}
+            type="button"
+            disabled={busy || active || state.coins < cost}
+            aria-label={`选择品牌定位：${b.name}。${b.pros}。代价：${b.cons}${cost ? `。换定位花 ${cost} 金币` : ""}`}
+            aria-pressed={active}
+            onClick={() => act(() => api.chooseBrand({ kind: b.id as BrandKind }))}
+            className={`rounded-xl px-2.5 py-2 text-left transition disabled:opacity-60 ${
+              active ? "bg-[var(--accent)] text-white shadow" : "bg-[var(--surface-2)] hover:ring-2 hover:ring-[var(--accent)]"
+            }`}
+          >
+            <span className="block text-sm font-bold">{b.icon} {b.name}{active ? " · 当前" : cost ? ` · 🪙${cost}` : ""}</span>
+            <span className={`mt-0.5 block text-[11px] leading-snug ${active ? "text-white/85" : "text-[var(--dim)]"}`}>
+              {b.pros}；代价：{b.cons}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const brandCard = !state.brand ? (
+    <section aria-label="品牌定位" className="rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)] p-3 shadow-sm">
+      <p className="text-sm font-bold">🏷️ 给小店选个品牌定位 <span className="text-xs font-normal text-[var(--dim)]">三选一，各有取舍，首次免费</span></p>
+      {brandOptions(false)}
+    </section>
+  ) : null;
 
   const goalCard = (
     <section aria-label="每日目标" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
@@ -285,6 +327,8 @@ export function App() {
       <span className="font-bold">🔮 明日预告</span>
       <span className="text-[var(--dim)]">
         {" "}· 来客约 {state.tomorrow?.arrivals ?? 1} 位{state.tomorrow?.vip ? "，其中有 👑VIP 登门" : ""}
+        {state.pendingReferrals.length > 0 ? ` · 🏘️ 邻居推荐 ${state.pendingReferrals.length} 位在路上` : ""}
+        {returningTomorrow.length > 0 ? ` · 🔁 老客 ${returningTomorrow.map((a) => a.client.name).join("、")} 明天回流` : ""}
         {dueTomorrow > 0 ? ` · 🧧 ${dueTomorrow} 个回访明天到期` : ""}
         {urgentCount > 0 ? ` · ⏳ ${urgentCount} 位客户耐心告急` : ""}
         {state.combo >= 1 ? ` · ⚡连击 ×${state.combo} 别断` : ""}
@@ -601,6 +645,143 @@ export function App() {
         )}
       </section>
 
+      <section aria-label="品牌定位" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">
+          🏷️ 品牌定位
+          <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">
+            {brandInfo ? `当前「${brandInfo.name}」（第 ${state.brandSinceDay} 天定下）· 换定位 🪙${REBRAND_COST}` : "还没选，首次免费"}
+          </span>
+        </p>
+        {brandOptions(mode === "wide")}
+        {state.brand && state.coins < REBRAND_COST && (
+          <p className="mt-1.5 text-center text-[11px] text-[var(--dim)]">金币攒到 {REBRAND_COST} 才能换定位重新装修</p>
+        )}
+      </section>
+
+      <section aria-label="街区邻居合作" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">🏘️ 街区邻居合作 <span className="text-xs font-normal text-[var(--dim)]">联名加成 + 推荐客人，最高 Lv3</span></p>
+        <div className="mt-2 flex flex-col gap-2">
+          {NEIGHBOR_DEFS.map((def) => {
+            const nb = state.neighbors.find((n) => n.id === def.id);
+            const lv = nb?.level ?? 0;
+            const cost = lv < 3 ? (def.costs[lv] ?? 480) : null;
+            return (
+              <article key={def.id} className="rounded-2xl bg-[var(--surface-2)] px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold">
+                    {def.icon} {def.shop}
+                    <span className="ml-1 text-xs font-normal text-[var(--dim)]">{def.owner}</span>
+                  </p>
+                  <span className="shrink-0 text-xs font-bold" aria-label={`合作等级 ${lv}`}>
+                    {"●".repeat(lv)}{"○".repeat(3 - lv)} Lv{lv}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[12px] leading-snug text-[var(--dim)]">{def.effect}</p>
+                <p className="mt-0.5 text-[11px] text-[var(--dim)]">
+                  已推荐 {nb?.referrals ?? 0} 位客人{(nb?.earned ?? 0) > 0 ? ` · 联名分成累计 🪙${nb?.earned}` : ""}
+                  {state.pendingReferrals.includes(def.id) ? " · 🏘️ 有一位推荐客人在路上" : ""}
+                </p>
+                {cost !== null ? (
+                  <button
+                    type="button"
+                    disabled={busy || state.coins < cost || state.slots <= 0}
+                    aria-label={`与${def.shop}合作升到 Lv${lv + 1}，花 ${cost} 金币和 1 个时段`}
+                    onClick={() => act(() => api.cooperateNeighbor({ neighborId: def.id as NeighborId }))}
+                    className="mt-2 w-full rounded-full bg-[var(--sage)] py-2 text-[13px] font-bold text-white shadow-sm disabled:opacity-45"
+                  >
+                    🤝 深化合作 Lv{lv} → Lv{lv + 1}（🪙{cost} · 1 时段）
+                  </button>
+                ) : (
+                  <p className="mt-2 text-center text-[12px] font-bold text-[var(--sage)]">✨ 铁合作，联名加成全开</p>
+                )}
+                {cost !== null && state.coins < cost && (
+                  <p className="mt-1 text-center text-[11px] text-[var(--accent)]">还差 {cost - state.coins} 金币</p>
+                )}
+                {cost !== null && state.slots <= 0 && (
+                  <p className="mt-1 text-center text-[11px] text-[var(--accent)]">时段用完啦，推进一天再串门</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-label="月度小报表" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">
+          📊 月度小报表
+          <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">
+            本月已过 {Math.min(30, state.day - state.monthBase.day + 1)}/30 天 · 牵成 {state.stats.matched - state.monthBase.matched} 对
+          </span>
+        </p>
+        {state.monthlyReports.length === 0 ? (
+          <p className="mt-1.5 text-[13px] leading-snug text-[var(--dim)]">
+            每满 30 天自动出一份小报表：牵成、进账、口碑涨跌、评级和下月建议，评级好还有街区口碑奖金。第一份在第 31 天清晨送到。
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-col gap-2">
+            {state.monthlyReports.slice(0, 3).map((r) => (
+              <article key={r.id} className="rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-[13px] leading-snug">
+                <p className="font-bold">
+                  <span className={`mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-black text-white ${r.rating === "S" ? "bg-[var(--gold)]" : r.rating === "A" ? "bg-[var(--sage)]" : r.rating === "B" ? "bg-[var(--wood)]" : "bg-[var(--dim)]"}`}>
+                    {r.rating}
+                  </span>
+                  {r.label} · {r.title}
+                </p>
+                <p className="mt-1 text-[var(--dim)]">
+                  牵成 {r.matched} 对 · 翻车 {r.failed} 次 · 铁子 {r.buddies} 对 · 小传 {r.stories} 章
+                  <br />
+                  介绍费 🪙{r.feeIncome} · 净收益 {r.coinsDelta >= 0 ? "+" : ""}{r.coinsDelta} · 口碑 {r.repDelta >= 0 ? "+" : ""}{r.repDelta}
+                  <br />
+                  来客 {r.arrivals} 位 · 离开 {r.left} 位 · 老客回流 {r.returned} 位
+                  {r.bonus > 0 ? ` · 奖金 +🪙${r.bonus}` : ""}
+                </p>
+                <p className="mt-1">💡 {r.suggestion}</p>
+              </article>
+            ))}
+            {state.monthlyReports.length > 3 && (
+              <details>
+                <summary className="cursor-pointer text-[13px] font-bold text-[var(--accent)]">
+                  往期报表（共 {state.monthlyReports.length} 份）
+                </summary>
+                <ul className="mt-1.5 flex flex-col gap-1 text-[12px] text-[var(--dim)]">
+                  {state.monthlyReports.slice(3).map((r) => (
+                    <li key={r.id}>{r.label} · 评级 {r.rating}「{r.title}」· 牵成 {r.matched} 对 · 净收益 {r.coinsDelta >= 0 ? "+" : ""}{r.coinsDelta}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section aria-label="年度报告" className="rounded-2xl border border-[var(--gold)]/60 bg-[var(--surface)] p-3 shadow-sm">
+        <p className="text-sm font-bold">🏆 年度报告 <span className="text-xs font-normal text-[var(--dim)]">一年 360 天，12 份月报汇总</span></p>
+        <div className="mt-2 flex items-center gap-2 text-xs">
+          <Bar value={Math.min(100, ((state.day - state.yearBase.day + 1) / 360) * 100)} color="var(--gold)" />
+          <span className="shrink-0 text-[var(--dim)]">
+            {Math.min(360, state.day - state.yearBase.day + 1)}/360 天
+          </span>
+        </div>
+        {state.annualReports.length === 0 ? (
+          <p className="mt-1.5 text-[13px] leading-snug text-[var(--dim)]">
+            满一年自动生成：年度称号、全年牵成与领证数、最甜的一对，还有街区年度红包。当前已牵成 {state.stats.matched - state.yearBase.matched} 对，继续牵线攒称号吧。
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-col gap-2">
+            {state.annualReports.map((y) => (
+              <article key={y.id} className="rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-[13px] leading-snug">
+                <p className="font-bold">🏆 {y.label} · 称号「{y.title}」</p>
+                <p className="mt-1">{y.summary}</p>
+                <p className="mt-1 text-[var(--dim)]">
+                  介绍费 🪙{y.feeIncome} · 净收益 {y.coinsDelta >= 0 ? "+" : ""}{y.coinsDelta} · 口碑 {y.repDelta >= 0 ? "+" : ""}{y.repDelta}
+                  {y.bestCouple ? ` · 最甜一对 ${y.bestCouple}` : ""}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section aria-label="经营数据" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
         <p className="text-sm font-bold">📊 经营账本</p>
         <div className="mt-2 grid grid-cols-3 gap-2 text-center">
@@ -615,6 +796,9 @@ export function App() {
             [`⚡${state.bestCombo}`, "最高连击"],
             [`💌${state.letters.length}`, "感谢信"],
             [`📖${state.stats.stories}`, "挖到小传章节"],
+            [`🏘️${state.neighbors.reduce((s, n) => s + n.referrals, 0)}`, "邻居推荐客人"],
+            [`🔁${state.alumni.length}`, "待回流老客"],
+            [`📊${state.monthlyReports.length}`, "月度报表"],
           ].map(([value, label]) => (
             <div key={label} className="rounded-xl bg-[var(--surface-2)] px-1 py-2">
               <p className="text-base font-bold">{value}</p>
@@ -681,13 +865,19 @@ export function App() {
       {([
         ["shop", "🏠 店面"],
         ["couples", `📖 情侣故事${dueCouples.length + dueBuddies.length ? ` ·${dueCouples.length + dueBuddies.length}` : ""}`],
-        ["manage", "🧮 经营"],
+        ["manage", `🧮 经营${unseenReports > 0 ? ` ·📊${unseenReports}` : ""}`],
       ] as const).map(([key, label]) => (
         <button
           key={key}
           type="button"
           aria-pressed={tab === key}
-          onClick={() => setTab(key)}
+          onClick={() => {
+            setTab(key);
+            if (key === "manage") {
+              setSeenReports(reportCount);
+              localStorage.setItem("sidebar-seen-reports", String(reportCount));
+            }
+          }}
           className={`flex-1 rounded-full py-2 text-sm transition ${
             tab === key ? "bg-[var(--accent)] font-bold text-white shadow" : "bg-[var(--surface)] text-[var(--dim)]"
           }`}
@@ -705,6 +895,7 @@ export function App() {
         {clientGrid}
       </div>
       <div className="flex flex-col gap-3">
+        {brandCard}
         {fortuneCard}
         {goalCard}
         {pairPanel}
@@ -714,6 +905,7 @@ export function App() {
   ) : (
     <div className="flex flex-col gap-3">
       <ShopScene clients={state.clients} selectedIds={selected} coupleCount={state.couples.length} onSelect={toggleSelect} onCat={petCat} catHappy={catHappy} tall={false} />
+      {brandCard}
       {fortuneCard}
       {goalCard}
       {pairPanel}
@@ -755,6 +947,8 @@ export function App() {
                 </p>
                 <p className="truncate text-[var(--dim)]">
                   店里 {state.clients.length} 位客户 · 情侣 {state.couples.filter((c) => c.status !== "broken").length} 对 · 📖故事册 {state.storyBook.length} 篇
+                  {brandInfo ? ` · ${brandInfo.icon}${brandInfo.name}` : " · 🏷️定位未选"}
+                  {state.alumni.length > 0 ? ` · 🔁${state.alumni.length}位老客待回流` : ""}
                   {state.streak > 0 ? ` · 🔥连营${state.streak}天` : ""}
                   {state.combo >= 2 ? ` · ⚡连击×${state.combo}` : ""}
                 </p>
@@ -892,6 +1086,10 @@ export function App() {
                 </div>
                 {detail.wingman > 0 && <p className="mt-1 text-xs font-bold text-[var(--sage)]">🍻 僚机加成：下次介绍成功率 +{detail.wingman}%</p>}
                 {detail.failDim && <p className="mt-1 text-xs text-[var(--accent)]">上次栽在「{detail.failDim}」上，心里有阴影</p>}
+                <p className="mt-1 text-xs text-[var(--dim)]">
+                  {[growthBadge(detail), detail.source ? `🏘️ ${detail.source}` : null, `互动 ${detail.interactions} 次`].filter(Boolean).join(" · ")}
+                </p>
+                {detail.growthNote && <p className="mt-1 text-xs leading-snug text-[var(--sage)]">🌿 {detail.growthNote}</p>}
               </div>
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
@@ -1078,6 +1276,11 @@ function ClientCard({
           📖 小传 {"●".repeat(client.storyUnlocked)}{"○".repeat(3 - client.storyUnlocked)}
           {client.storyUnlocked >= 3 ? `「${client.story.title}」` : client.storyUnlocked >= 2 ? " · 心结已明" : ""}
         </p>
+        {(growthBadge(client) || client.source) && (
+          <p className="mt-0.5 truncate text-[11px] font-bold text-[var(--sage)]">
+            {[growthBadge(client), client.source ? `🏘️ ${client.source}` : null].filter(Boolean).join(" · ")}
+          </p>
+        )}
         <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--dim)]">
           <span>耐心{client.patience}天</span>
           <Bar value={client.trust} color="var(--sage)" />
@@ -1125,7 +1328,8 @@ function PairDetail({
   const hideScore = pair.sameSex && !state.buddyDiscovered;
   const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
   const wishBonus = Math.min(pair.wishVenues.filter((w) => w.venueId === venue).length * 5, 10);
-  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus + fortuneBonus + wishBonus));
+  const neighborBonus = neighborLevel(state, "florist") * 2 + (venue === "cafe" ? neighborLevel(state, "cafe") * 3 : 0);
+  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus + fortuneBonus + wishBonus + neighborBonus));
   const comboNext = state.combo >= 1 ? Math.min(state.combo * 20, 100) : 0;
   const verdict = pair.sameSex
     ? pair.compat >= 70 ? "义气冲天，能结拜！" : "聊得来，火候未到"
@@ -1188,7 +1392,11 @@ function PairDetail({
               </button>
             ))}
           </div>
-          <p className="mt-1 text-center text-[11px] text-[var(--dim)]">{venueInfo.hint}</p>
+          <p className="mt-1 text-center text-[11px] text-[var(--dim)]">
+            {venueInfo.hint}
+            {venue === "cafe" && neighborLevel(state, "cafe") > 0 ? ` · ☕ 咖啡馆联名 +${neighborLevel(state, "cafe") * 3}%` : ""}
+            {neighborLevel(state, "florist") > 0 ? ` · 💐 联名花束 +${neighborLevel(state, "florist") * 2}%` : ""}
+          </p>
           {pair.wishVenues.length > 0 && (
             <p className="mt-1 text-center text-[11px] font-bold text-[var(--gold)]">
               📖 {pair.wishVenues.map((w) => `${w.name}的愿望在「${w.venueName}」`).join("；")}
@@ -1208,7 +1416,7 @@ function PairDetail({
           ? hideScore
             ? "🧵 介绍认识（1 时段）"
             : `🍻 介绍结拜（1 时段 · 义气 ${pair.compat}${pair.compat >= 70 ? "，能成！" : "，需≥70"}）`
-          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}%${fortuneBonus ? " 含红线签+8" : ""}${wishBonus ? ` 含愿望+${wishBonus}` : ""} · 成了赚 🪙${pair.fee}${state.fortune?.kind === "wealth" ? "+财运签25%" : ""}${comboNext ? `+连击${comboNext}` : ""}）`}
+          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}%${fortuneBonus ? " 含红线签+8" : ""}${wishBonus ? ` 含愿望+${wishBonus}` : ""}${neighborBonus ? ` 含邻居联名+${neighborBonus}` : ""} · 成了赚 🪙${pair.fee}${state.fortune?.kind === "wealth" ? "+财运签25%" : ""}${neighborLevel(state, "florist") > 0 ? `+花店分成${neighborLevel(state, "florist") * 15}` : ""}${comboNext ? `+连击${comboNext}` : ""}）`}
       </button>
       {state.slots <= 0 && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">时段用完啦，先推进一天</p>}
       {state.coins < venueInfo.cost && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">金币不够订{venueInfo.name}，换个免费场子</p>}

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { widgetId } from "./spaceTarget";
 import { Glance, WidgetFrame } from "./widget-kit";
-import { LEVELS, type Envelope } from "./types";
+import { LEVELS, slotsPerDay, type Envelope } from "./types";
 
 export function Widget() {
   const query = useQuery({
@@ -29,7 +29,7 @@ export function Widget() {
             rows={[
               { id: "clients", title: "店里客户", detail: `${state.clients.length} 位` },
               { id: "couples", title: "牵成情侣", detail: `${state.stats.matched} 对` },
-              { id: "slots", title: "今日时段", detail: `${state.slots}/4` },
+              { id: "slots", title: "今日时段", detail: `${state.slots}/${slotsPerDay(state)}` },
             ]}
           />
         ) : (

@@ -7,6 +7,8 @@
 
 export type Gender = "f" | "m";
 export type ViewMode = "mini" | "side" | "wide";
+export type BrandKind = "warm" | "elite" | "swift";
+export type NeighborId = "florist" | "cafe" | "bookstore";
 
 export interface ClientStory {
   title: string; // archetype title, e.g. 异乡打拼的人
@@ -45,6 +47,12 @@ export interface Client {
   hasStoryEvent: boolean; // some clients' knot surfaces as a choice event
   storyEventDone: boolean;
   storyAttempted: boolean; // has been introduced at least once (opens 愿望）
+  // thickness pack: growth + where they came from
+  interactions: number; // talks + story digs + introduction attempts
+  visits: number; // times they have walked into the shop (老客回流 counts up)
+  source: string | null; // 邻居推荐 / 老客回流 tag, null = walked in alone
+  growthNote: string | null; // how they changed since last time
+  growthLevel: number; // long-stay growth milestones already applied
 }
 
 export interface Couple {
@@ -60,6 +68,75 @@ export interface Couple {
   status: "together" | "married" | "broken";
   fee: number;
   storyLine: string; // how their two backstories met (album + follow-ups)
+  // snapshots so a broken couple's member can return as an old client
+  aSnapshot?: Client;
+  bSnapshot?: Client;
+}
+
+export interface Neighbor {
+  id: NeighborId;
+  level: number; // cooperation level 0..3
+  referrals: number; // clients they have sent over
+  earned: number; // co-branding coins they helped earn （花店分成 etc.)
+}
+
+export interface Alumni {
+  client: Client;
+  leftDay: number;
+  returnDay: number;
+  reason: string; // why they left / why they may come back
+}
+
+export interface PeriodBase {
+  day: number;
+  coins: number;
+  reputation: number;
+  matched: number;
+  failed: number;
+  buddies: number;
+  chats: number;
+  stories: number;
+  earned: number;
+}
+
+export interface MonthlyReport {
+  id: string;
+  label: string; // 第 1 月（第 1–30 天）
+  day: number; // day the report landed
+  matched: number;
+  failed: number;
+  buddies: number;
+  chats: number;
+  stories: number;
+  arrivals: number;
+  left: number;
+  returned: number;
+  feeIncome: number; // introduction fees earned in the period
+  coinsDelta: number; // net coin change (after rent, costs, bonuses)
+  repDelta: number;
+  rating: "S" | "A" | "B" | "C";
+  title: string;
+  suggestion: string;
+  bonus: number; // 街区口碑奖金 already paid
+}
+
+export interface AnnualReport {
+  id: string;
+  label: string; // 第 1 年（360 天）
+  day: number;
+  matched: number;
+  married: number;
+  broken: number;
+  buddies: number;
+  stories: number;
+  letters: number;
+  feeIncome: number;
+  coinsDelta: number;
+  repDelta: number;
+  bestCouple: string | null;
+  title: string; // 年度称号
+  summary: string;
+  bonus: number;
 }
 
 export interface Buddy {
@@ -160,6 +237,19 @@ export interface GameState {
   tomorrow: { arrivals: number; vip: boolean } | null;
   storyBook: StoryBookEntry[];
   storyEvent: StoryEvent | null;
+  // thickness pack (optional in old saves; normalizeState fills defaults)
+  brand: BrandKind | null; // 品牌定位三选一， null = not chosen yet
+  brandSinceDay: number;
+  neighbors: Neighbor[]; // 街区邻居合作： 花店 / 咖啡馆 / 书店
+  pendingReferrals: NeighborId[]; // guaranteed referred arrivals queued
+  alumni: Alumni[]; // departed clients who may return grown
+  monthBase: PeriodBase;
+  yearBase: PeriodBase;
+  periodArrivals: number;
+  periodLeft: number;
+  periodReturned: number;
+  monthlyReports: MonthlyReport[];
+  annualReports: AnnualReport[];
   stats: { matched: number; failed: number; earned: number; chats: number; buddies: number; stories: number };
   seq: number;
 }
@@ -203,6 +293,47 @@ export const VENUES = [
   { id: "escape", name: "密室逃脱", cost: 50, bonus: 8, hint: "患难见真情 +8%" },
   { id: "corner", name: "相亲角", cost: 0, bonus: -4, hint: "省钱但气氛一般 −4%" },
 ];
+
+// 品牌定位三选一： every 流派 is a real trade-off, not a pure buff.
+// First choice is free; rebranding later costs coins (see chooseBrand).
+export const BRANDS: { id: BrandKind; name: string; icon: string; pros: string; cons: string }[] = [
+  { id: "warm", name: "温情小店", icon: "🌸", pros: "介绍成功率 +4%，聊天深挖信任 +2，回访更稳", cons: "介绍费 −10%" },
+  { id: "elite", name: "高端会馆", icon: "👑", pros: "介绍费 +25%，VIP 客人更常登门", cons: "周租金 +60，新客耐心 −2 天" },
+  { id: "swift", name: "高效红娘", icon: "⚡", pros: "每天多 1 个时段（共 5 个）", cons: "介绍成功率 −5%，聊天深挖信任 −2" },
+];
+
+export const REBRAND_COST = 300;
+
+// 街区邻居合作： pay coins + a time slot to deepen cooperation (max Lv3).
+// Each neighbour also sends referred clients who arrive trusting you more.
+export const NEIGHBOR_DEFS: {
+  id: NeighborId; shop: string; owner: string; icon: string;
+  effect: string; costs: number[];
+}[] = [
+  {
+    id: "florist", shop: "街角花店", owner: "阿婆", icon: "💐",
+    effect: "联名花束：介绍成功率 +2%/级，牵成另有花束分成 +15 金币/级",
+    costs: [120, 260, 480],
+  },
+  {
+    id: "cafe", shop: "巷口咖啡馆", owner: "老板娘", icon: "☕",
+    effect: "联名场子：去咖啡馆约会成功率 +3%/级，推荐的客人更信任你",
+    costs: [120, 260, 480],
+  },
+  {
+    id: "bookstore", shop: "旧书店", owner: "店主老周", icon: "📚",
+    effect: "故事沙龙：聊天深挖信任 +2/级，故事溢价 +10 金币/级",
+    costs: [120, 260, 480],
+  },
+];
+
+export function neighborLevel(state: GameState, id: NeighborId): number {
+  return state.neighbors?.find((n) => n.id === id)?.level ?? 0;
+}
+
+export function slotsPerDay(state: GameState): number {
+  return state.brand === "swift" ? 5 : 4;
+}
 
 const FEMALE_NAMES = ["林小满", "苏晴", "沈亦舟", "顾念", "唐果", "江晚晴", "陆遥", "宋知夏", "许诺", "程一诺", "白露", "叶蓁蓁", "何以宁", "周小渔", "孟晚舟", "秦桑", "罗小葵", "方圆圆", "谢安然", "杜若", "韩雪儿", "梁静姝", "郑小溪", "冯晚晚", "于小棠", "董卿卿", "萧瑟瑟", "程灵素", "袁小满", "邓小闲"];
 const MALE_NAMES = ["陈默", "陆则明", "沈括", "顾长风", "江枫", "林一舟", "苏子墨", "程野", "许之衡", "白敬亭", "叶修", "何以琛", "周慕云", "孟浩然", "秦放", "罗晋", "方天择", "谢霆锋", "杜子腾", "韩子昂", "梁朝伟", "郑成功", "冯绍峰", "于谦之", "董子健", "萧敬腾", "程咬金", "袁弘", "邓超然", "陆毅然"];
@@ -469,7 +600,8 @@ function makeClient(state: GameState, gender?: Gender): Client {
     height,
     personality,
     hobbies,
-    patience: ri(6, 14),
+    // 高端会馆的客人更挑剔、更没耐心
+    patience: Math.max(4, ri(6, 14) - (state.brand === "elite" ? 2 : 0)),
     trust: ri(45, 75),
     vip,
     portrait: assignPortrait(state, name, g, age),
@@ -491,6 +623,11 @@ function makeClient(state: GameState, gender?: Gender): Client {
     hasStoryEvent: hashStr(`${name}|event`) % 5 < 3,
     storyEventDone: false,
     storyAttempted: false,
+    interactions: 0,
+    visits: 1,
+    source: null,
+    growthNote: null,
+    growthLevel: 0,
   };
 }
 
@@ -522,7 +659,7 @@ function fortuneOptions(): Fortune[] {
 function planTomorrow(state: GameState): { arrivals: number; vip: boolean } {
   const capacity = (LEVELS[state.level] ?? LEVELS[0])?.capacity ?? 8;
   const arrivals = state.clients.length < capacity - 2 ? ri(1, 2) : 1;
-  const vip = Math.random() < (state.reputation >= 60 ? 0.3 : 0.15);
+  const vip = Math.random() < (state.reputation >= 60 ? 0.3 : 0.15) + (state.brand === "elite" ? 0.15 : 0);
   return { arrivals, vip };
 }
 
@@ -550,6 +687,108 @@ function addStoryBook(state: GameState, name: string, portrait: string, chapter:
   state.storyBook = state.storyBook.slice(0, 80);
 }
 
+function periodBase(state: GameState): PeriodBase {
+  return {
+    day: state.day,
+    coins: state.coins,
+    reputation: state.reputation,
+    matched: state.stats.matched,
+    failed: state.stats.failed,
+    buddies: state.stats.buddies,
+    chats: state.stats.chats,
+    stories: state.stats.stories,
+    earned: state.stats.earned,
+  };
+}
+
+function freshNeighbors(): Neighbor[] {
+  return NEIGHBOR_DEFS.map((d) => ({ id: d.id, level: 0, referrals: 0, earned: 0 }));
+}
+
+/** Monthly report for the 30-day period that just ended; pays a small
+ *  街区口碑奖金 for strong months. Called when a new period begins. */
+function generateMonthlyReport(state: GameState, notes: string[]): void {
+  const base = state.monthBase;
+  const monthNo = Math.max(1, Math.floor((state.day - 1) / 30));
+  const matched = state.stats.matched - base.matched;
+  const failed = state.stats.failed - base.failed;
+  const buddies = state.stats.buddies - base.buddies;
+  const chats = state.stats.chats - base.chats;
+  const stories = state.stats.stories - base.stories;
+  const feeIncome = state.stats.earned - base.earned;
+  const coinsDelta = state.coins - base.coins;
+  const repDelta = state.reputation - base.reputation;
+  const score = matched * 18 + buddies * 6 + stories * 2 + repDelta * 1.5 + Math.max(0, coinsDelta) / 40 - failed * 4;
+  const rating: MonthlyReport["rating"] = score >= 90 ? "S" : score >= 60 ? "A" : score >= 35 ? "B" : "C";
+  const bonus = rating === "S" ? 200 : rating === "A" ? 120 : rating === "B" ? 60 : 0;
+  const title = rating === "S" ? "红线牵满街" : rating === "A" ? "街坊都夸的红娘" : rating === "B" ? "稳扎稳打" : "刚起步，慢慢来";
+  const suggestion = matched === 0
+    ? "这个月还没牵成一对：先聊天打听摸清底细，再挑契合高的组合。"
+    : failed > matched
+      ? "翻车比牵成多：多挖小传看心结，别硬凑短板明显的组合。"
+      : stories < 3
+        ? "故事挖得少：心结和愿望能实打实提高成功率，值得花时段。"
+        : coinsDelta < 0
+          ? "账面在亏：留意周租金和场子钱，财运签与邻居分成能补一补。"
+          : "势头不错：保持节奏，邻居合作和品牌定位能把上限再抬一截。";
+  state.coins += bonus;
+  state.seq += 1;
+  state.monthlyReports.unshift({
+    id: `r${state.seq}`,
+    label: `第 ${monthNo} 月（第 ${base.day}–${state.day - 1} 天）`,
+    day: state.day,
+    matched, failed, buddies, chats, stories,
+    arrivals: state.periodArrivals,
+    left: state.periodLeft,
+    returned: state.periodReturned,
+    feeIncome, coinsDelta, repDelta,
+    rating, title, suggestion, bonus,
+  });
+  state.monthlyReports = state.monthlyReports.slice(0, 24);
+  notes.push(`📊 第 ${monthNo} 月小报表出炉：评级 ${rating}「${title}」，牵成 ${matched} 对${bonus ? `，街区口碑奖金 +${bonus} 金币` : ""}（经营页可看）`);
+  log(state, `第 ${monthNo} 月小报表：评级 ${rating}，牵成 ${matched} 对，净收益 ${coinsDelta >= 0 ? "+" : ""}${coinsDelta} 金币${bonus ? `，奖金 +${bonus}` : ""}`, rating === "C" ? "info" : "good");
+  state.monthBase = periodBase(state);
+  state.periodArrivals = 0;
+  state.periodLeft = 0;
+  state.periodReturned = 0;
+  // a game year = 12 monthly periods (360 days)
+  if (monthNo % 12 === 0) generateAnnualReport(state, notes);
+}
+
+function generateAnnualReport(state: GameState, notes: string[]): void {
+  const base = state.yearBase;
+  const yearNo = Math.max(1, Math.floor(state.day / 360));
+  const matched = state.stats.matched - base.matched;
+  const married = state.couples.filter((c) => c.status === "married").length;
+  const broken = state.couples.filter((c) => c.status === "broken").length;
+  const best = [...state.couples]
+    .filter((c) => c.status !== "broken")
+    .sort((x, y) => y.bond - x.bond)[0];
+  const title = matched >= 60 ? "月老本老" : matched >= 40 ? "红线大掌柜" : matched >= 24 ? "街区金牌红娘" : matched >= 12 ? "姻缘引路人" : "初出茅庐的红娘";
+  const bonus = matched >= 40 ? 1000 : matched >= 24 ? 600 : matched >= 12 ? 300 : 100;
+  state.coins += bonus;
+  state.seq += 1;
+  const summary = `这一年牵成 ${matched} 对，其中 ${married} 对领了证${broken ? `，${broken} 对走散了` : ""}；挖到 ${state.stats.stories - base.stories} 章小传，收到 ${state.letters.length} 封感谢信。${best ? `最甜的一对是 ${best.aName} × ${best.bName}（羁绊 ${best.bond}）。` : ""}街区给小店发了年度红包 +${bonus} 金币。`;
+  state.annualReports.unshift({
+    id: `y${state.seq}`,
+    label: `第 ${yearNo} 年（360 天）`,
+    day: state.day,
+    matched, married, broken,
+    buddies: state.stats.buddies - base.buddies,
+    stories: state.stats.stories - base.stories,
+    letters: state.letters.length,
+    feeIncome: state.stats.earned - base.earned,
+    coinsDelta: state.coins - bonus - base.coins,
+    repDelta: state.reputation - base.reputation,
+    bestCouple: best ? `${best.aName} × ${best.bName}` : null,
+    title, summary, bonus,
+  });
+  state.annualReports = state.annualReports.slice(0, 10);
+  notes.push(`🏆 年度报告出炉：称号「${title}」，全年牵成 ${matched} 对，年度红包 +${bonus} 金币（经营页可看）`);
+  log(state, `年度报告：称号「${title}」，全年牵成 ${matched} 对，红包 +${bonus} 金币`, "good");
+  state.yearBase = periodBase(state);
+}
+
 /** Fill retention/story-pack defaults and self-heal old saves (incl. f11). */
 export function normalizeState(state: GameState): boolean {
   let changed = false;
@@ -567,6 +806,33 @@ export function normalizeState(state: GameState): boolean {
   fill("tomorrow", null);
   fill("storyBook", []);
   fill("storyEvent", null);
+  // thickness pack defaults (brand starts unchosen so old players pick too)
+  fill("brand", null);
+  fill("brandSinceDay", 0);
+  fill("neighbors", freshNeighbors());
+  fill("pendingReferrals", []);
+  fill("alumni", []);
+  fill("periodArrivals", 0);
+  fill("periodLeft", 0);
+  fill("periodReturned", 0);
+  fill("monthlyReports", []);
+  fill("annualReports", []);
+  if (!state.monthBase) { state.monthBase = periodBase(state); changed = true; }
+  if (!state.yearBase) { state.yearBase = periodBase(state); changed = true; }
+  // neighbour roster self-heal (missing shops join at level 0)
+  for (const def of NEIGHBOR_DEFS) {
+    if (!state.neighbors.some((n) => n.id === def.id)) {
+      state.neighbors.push({ id: def.id, level: 0, referrals: 0, earned: 0 });
+      changed = true;
+    }
+  }
+  for (const c of [...state.clients, ...state.alumni.map((a) => a.client)]) {
+    if (c.interactions === undefined) { c.interactions = 0; changed = true; }
+    if (c.visits === undefined) { c.visits = 1; changed = true; }
+    if (c.source === undefined) { c.source = null; changed = true; }
+    if (c.growthNote === undefined) { c.growthNote = null; changed = true; }
+    if (c.growthLevel === undefined) { c.growthLevel = 0; changed = true; }
+  }
   if (state.stats && state.stats.stories === undefined) { state.stats.stories = 0; changed = true; }
   // story backfill: old clients get a 小传 built from their existing fields;
   // chapters already earned by chatting (secret known) start unlocked.
@@ -649,6 +915,18 @@ export function newGame(): GameState {
     tomorrow: null,
     storyBook: [],
     storyEvent: null,
+    brand: null,
+    brandSinceDay: 0,
+    neighbors: freshNeighbors(),
+    pendingReferrals: [],
+    alumni: [],
+    monthBase: { day: 1, coins: 300, reputation: 50, matched: 0, failed: 0, buddies: 0, chats: 0, stories: 0, earned: 0 },
+    yearBase: { day: 1, coins: 300, reputation: 50, matched: 0, failed: 0, buddies: 0, chats: 0, stories: 0, earned: 0 },
+    periodArrivals: 0,
+    periodLeft: 0,
+    periodReturned: 0,
+    monthlyReports: [],
+    annualReports: [],
     stats: { matched: 0, failed: 0, earned: 0, chats: 0, buddies: 0, stories: 0 },
     seq: 0,
   };
@@ -657,7 +935,7 @@ export function newGame(): GameState {
   state.goalChoices = goalOptions(state);
   state.fortuneChoices = fortuneOptions();
   state.tomorrow = planTomorrow(state);
-  log(state, "街角小铺开张啦，红线牵起来！先抽一支今日运势签吧。", "good");
+  log(state, "街角小铺开张啦，红线牵起来！先抽运势签，再给小店选个品牌定位吧。", "good");
   return state;
 }
 
@@ -791,12 +1069,20 @@ export function pairInfo(state: GameState, a: Client, b: Client): PairInfo {
 
   const wingman = a.wingman + b.wingman;
   const trustAvg = (a.trust + b.trust) / 2;
-  const successRate = clamp(Math.round(compat * 0.95 + (trustAvg - 60) * 0.25 + wingman), 5, 97);
+  // brand trade-offs baked into the numbers the player sees
+  const brandRate = state.brand === "warm" ? 4 : state.brand === "swift" ? -5 : 0;
+  const brandFeeMul = state.brand === "warm" ? 0.9 : state.brand === "elite" ? 1.25 : 1;
+  const successRate = clamp(Math.round(compat * 0.95 + (trustAvg - 60) * 0.25 + wingman) + brandRate, 5, 97);
   const level = LEVELS[state.level] ?? LEVELS[0];
-  // 被理解的溢价： each fully-dug story （愿望 known) adds to the fee
-  const storyPremium = wishVenues.length * 15;
-  if (storyPremium) reasons.unshift({ text: `故事挖透了，介绍费含被理解的溢价 +${storyPremium}`, good: true });
-  const fee = Math.round((60 + compat * 1.6 + (a.vip || b.vip ? 120 : 0)) * (level?.feeMul ?? 1)) + storyPremium;
+  // 被理解的溢价： each fully-dug story （愿望 known) adds to the fee;
+  // the bookstore's 故事沙龙 raises that premium per cooperation level
+  const bookstoreLv = neighborLevel(state, "bookstore");
+  const storyPremium = wishVenues.length * (15 + bookstoreLv * 10);
+  if (storyPremium) reasons.unshift({ text: `故事挖透了，介绍费含被理解的溢价 +${storyPremium}${bookstoreLv ? "（含书店故事沙龙）" : ""}`, good: true });
+  if (state.brand === "warm") reasons.unshift({ text: "🌸 温情小店：成功率 +4%，介绍费 −10%", good: true });
+  if (state.brand === "elite") reasons.unshift({ text: "👑 高端会馆：介绍费 +25%", good: true });
+  if (state.brand === "swift") reasons.unshift({ text: "⚡ 高效红娘：时段多，但成功率 −5%", good: false });
+  const fee = Math.round((60 + compat * 1.6 + (a.vip || b.vip ? 120 : 0)) * (level?.feeMul ?? 1) * brandFeeMul) + storyPremium;
   return { aId: a.id, bId: b.id, sameSex, compat, dims, reasons: reasons.slice(0, 6), successRate, fee, wishVenues };
 }
 
@@ -824,6 +1110,14 @@ function bumpGoal(state: GameState, kind: Goal["kind"], amount: number): void {
     state.reputation = clamp(state.reputation + goal.rewardRep, 0, 999);
     log(state, `每日目标达成「${goal.label}」，奖励 ${goal.rewardCoins} 金币、口碑 +${goal.rewardRep}`, "good");
   }
+}
+
+/** Trust gained from a chat/dig after brand + bookstore adjustments. */
+function trustGainFor(state: GameState, base: number): number {
+  const brandAdj = state.brand === "warm" ? 2 : state.brand === "swift" ? -2 : 0;
+  const bookstoreAdj = neighborLevel(state, "bookstore") * 2;
+  const peopleMul = state.fortune?.kind === "people" ? 2 : 1;
+  return Math.max(1, (base + brandAdj + bookstoreAdj) * peopleMul);
 }
 
 function spendSlot(state: GameState): boolean {
@@ -864,13 +1158,78 @@ export function chooseGoal(state: GameState, index: number): ActionResult {
   return result("goal", "今日目标定啦", goal.label, "info");
 }
 
+export function chooseBrand(state: GameState, kind: BrandKind): ActionResult {
+  const brand = BRANDS.find((b) => b.id === kind);
+  if (!brand) return result("noop", "没有这个定位", "", "bad");
+  if (state.brand === kind) return result("noop", `已经是「${brand.name}」啦`, "换个定位才需要重新装修。", "info");
+  const rebranding = state.brand !== null;
+  if (rebranding && state.coins < REBRAND_COST) {
+    return result("noop", "金币不够换定位", `重新装修换定位需要 ${REBRAND_COST} 金币。`, "bad");
+  }
+  if (rebranding) state.coins -= REBRAND_COST;
+  const wasSwift = state.brand === "swift";
+  state.brand = kind;
+  state.brandSinceDay = state.day;
+  state.actedToday = true;
+  // 高效红娘的额外时段立刻生效；离开高效则收回（不低于 0）
+  if (kind === "swift" && !wasSwift) state.slots += 1;
+  if (kind !== "swift" && wasSwift) state.slots = Math.max(0, state.slots - 1);
+  log(state, `${rebranding ? "小店换定位" : "小店定下品牌定位"}：「${brand.name}」${brand.pros}；${brand.cons}`, "good");
+  return result(
+    "brand",
+    `${brand.icon} 定位「${brand.name}」`,
+    `${brand.pros}。代价：${brand.cons}。${rebranding ? `重新装修花了 ${REBRAND_COST} 金币。` : "第一次定位免费，之后换定位要花 " + REBRAND_COST + " 金币重新装修。"}`,
+    "good",
+    rebranding ? -REBRAND_COST : 0,
+    0,
+  );
+}
+
+export function cooperateNeighbor(state: GameState, neighborId: NeighborId): ActionResult {
+  const def = NEIGHBOR_DEFS.find((d) => d.id === neighborId);
+  const neighbor = state.neighbors.find((n) => n.id === neighborId);
+  if (!def || !neighbor) return result("noop", "这位邻居不在街区里", "", "bad");
+  if (neighbor.level >= 3) return result("noop", `和${def.shop}已经是铁合作啦`, "合作等级满了，联名加成全开。", "info");
+  const cost = def.costs[neighbor.level] ?? 480;
+  if (state.coins < cost) return result("noop", "金币不够谈合作", `和${def.shop}升到合作 Lv${neighbor.level + 1} 需要 ${cost} 金币。`, "bad");
+  if (!spendSlot(state)) return result("noop", "今天的时段用完啦", "推进到明天再去串门吧。", "bad");
+  state.coins -= cost;
+  neighbor.level += 1;
+  // the neighbour promises to send a referred client over soon
+  state.pendingReferrals.push(neighborId);
+  let favor = "";
+  if (neighborId === "florist") {
+    for (const c of state.clients) c.patience = Math.min(16, c.patience + 1);
+    favor = "阿婆送来一束花摆在店里，全员耐心 +1。";
+  } else if (neighborId === "cafe") {
+    for (const c of state.clients) c.trust = clamp(c.trust + 3, 0, 100);
+    favor = "老板娘请全店喝咖啡，全员信任 +3。";
+  } else {
+    for (const c of state.clients) {
+      c.trust = clamp(c.trust + 2, 0, 100);
+      c.patience = Math.min(16, c.patience + 1);
+    }
+    favor = "老周在店里办了场读书分享，全员信任 +2、耐心 +1。";
+  }
+  log(state, `和${def.shop}（${def.owner}）合作升到 Lv${neighbor.level}：${def.effect}`, "good");
+  return result(
+    "neighbor",
+    `${def.icon} 与${def.shop}合作 Lv${neighbor.level}`,
+    `${def.effect}。${favor}${def.owner}说：回头给你介绍一位靠谱客人来。`,
+    "good",
+    -cost,
+    0,
+  );
+}
+
 export function talkClient(state: GameState, clientId: string): ActionResult {
   const client = state.clients.find((c) => c.id === clientId);
   if (!client) return result("noop", "这位客户已经不在店里了", "", "bad");
   if (!spendSlot(state)) return result("noop", "今天的时段用完啦", "推进到明天再继续接待吧。", "bad");
   state.stats.chats += 1;
   bumpGoal(state, "chat", 1);
-  const trustGain = ri(3, 7) * (state.fortune?.kind === "people" ? 2 : 1);
+  client.interactions += 1;
+  const trustGain = trustGainFor(state, ri(3, 7));
   client.trust = clamp(client.trust + trustGain, 0, 100);
   const order: (keyof Client["revealed"])[] = ["income", "hobbies", "height", "wants", "secret"];
   const next = order.find((k) => !client.revealed[k]);
@@ -925,8 +1284,9 @@ export function digStory(state: GameState, clientId: string): ActionResult {
   const chapters = [client.story.origin, client.story.knot, client.story.wish];
   const text = chapters[chapterIdx] ?? "";
   client.storyUnlocked += 1;
+  client.interactions += 1;
   state.stats.stories += 1;
-  const trustGain = 4 * (state.fortune?.kind === "people" ? 2 : 1);
+  const trustGain = trustGainFor(state, 4);
   client.trust = clamp(client.trust + trustGain, 0, 100);
   addStoryBook(state, client.name, client.portrait, chapter, client.story.title, text);
   let extra = "";
@@ -997,6 +1357,8 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
   state.coins -= venue.cost;
   a.storyAttempted = true;
   b.storyAttempted = true;
+  a.interactions += 1;
+  b.interactions += 1;
   const info = pairInfo(state, a, b);
   const faces = { aPortrait: a.portrait, bPortrait: b.portrait, aName: a.name, bName: b.name };
 
@@ -1030,14 +1392,22 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
   const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
   // 愿望成真： each known wish fulfilled by this venue adds +5 (cap +10)
   const wishBonus = Math.min(info.wishVenues.filter((w) => w.venueId === venue.id).length * 5, 10);
-  const rate = clamp(info.successRate + venue.bonus + fortuneBonus + wishBonus, 3, 98);
+  // 邻居联名： florist bouquet always helps; café co-branding at the café
+  const floristLv = neighborLevel(state, "florist");
+  const neighborBonus = floristLv * 2 + (venue.id === "cafe" ? neighborLevel(state, "cafe") * 3 : 0);
+  const rate = clamp(info.successRate + venue.bonus + fortuneBonus + wishBonus + neighborBonus, 3, 98);
   const roll = Math.random() * 100;
   if (roll < rate) {
     state.combo += 1;
     state.bestCombo = Math.max(state.bestCombo, state.combo);
     const comboBonus = state.combo >= 2 ? Math.min((state.combo - 1) * 20, 100) : 0;
     const wealthBonus = state.fortune?.kind === "wealth" ? Math.round(info.fee * 0.25) : 0;
-    const totalFee = info.fee + comboBonus + wealthBonus;
+    const floristShare = floristLv * 15;
+    if (floristShare > 0) {
+      const florist = state.neighbors.find((n) => n.id === "florist");
+      if (florist) florist.earned += floristShare;
+    }
+    const totalFee = info.fee + comboBonus + wealthBonus + floristShare;
     state.coins += totalFee;
     const repGain = info.compat >= 80 ? 6 : info.compat >= 65 ? 4 : 2;
     state.reputation = clamp(state.reputation + repGain, 0, 999);
@@ -1052,6 +1422,8 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
       aPortrait: a.portrait, bPortrait: b.portrait,
       compat: info.compat, bond: info.compat, startDay: state.day,
       stage: 0, status: "together", fee: info.fee, storyLine,
+      aSnapshot: { ...a, revealed: { ...a.revealed }, wants: { ...a.wants }, hobbies: [...a.hobbies] },
+      bSnapshot: { ...b, revealed: { ...b.revealed }, wants: { ...b.wants }, hobbies: [...b.hobbies] },
     });
     state.clients = state.clients.filter((c) => c.id !== a.id && c.id !== b.id);
     if (state.storyEvent && (state.storyEvent.clientId === a.id || state.storyEvent.clientId === b.id)) {
@@ -1063,6 +1435,8 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
       comboBonus ? `连击 ×${state.combo} 奖励 +${comboBonus}` : state.combo >= 2 ? "" : "再连成一对有连击奖励",
       wealthBonus ? `财运签 +${wealthBonus}` : "",
       wishBonus ? `愿望成真 +${wishBonus}%` : "",
+      neighborBonus ? `邻居联名 +${neighborBonus}%` : "",
+      floristShare ? `花店分成 +${floristShare}` : "",
     ].filter(Boolean).join("，");
     log(state, `${a.name} ❤ ${b.name} 在${venue.name}看对眼啦！介绍费 +${totalFee} 金币，口碑 +${repGain}${state.combo >= 2 ? `，连击 ×${state.combo}` : ""}`, "good");
     return { ...result("match", state.combo >= 2 ? `牵线成功 · 连击 ×${state.combo}！` : "牵线成功！", `${a.name}和${b.name}在${venue.name}聊得火热，当场交换了联系方式。介绍费 +${totalFee} 金币${bonusNote ? `（${bonusNote}）` : ""}，口碑 +${repGain}。感谢信已收进情侣相册，满月、半年、一年记得回访。`, "good", totalFee - venue.cost, repGain), ...faces };
@@ -1113,6 +1487,7 @@ export function claimFollowup(state: GameState, coupleId: string, choiceIndex = 
   state.actedToday = true;
   let breakChance = clamp(38 - couple.bond * 0.35, 4, 40);
   if (help) breakChance *= 0.45;
+  if (state.brand === "warm") breakChance *= 0.75;
   couple.stage += 1;
   if (Math.random() * 100 < breakChance) {
     couple.status = "broken";
@@ -1120,8 +1495,21 @@ export function claimFollowup(state: GameState, coupleId: string, choiceIndex = 
     state.coins -= refund;
     state.reputation = clamp(state.reputation - 5, 0, 999);
     addStoryBook(state, `${couple.aName} × ${couple.bName}`, couple.aPortrait, "回访", `${label} · 故事的岔路`, `${dilemma}${help ? "你用心帮了忙，还是没能留住。" : "你送了祝福没有干预，他们还是走散了。"}${couple.storyLine}`);
+    // 老客回流： one of them may come back later, grown, to try again
+    let returnNote = "";
+    const snapshot = Math.random() < 0.5 ? couple.aSnapshot : couple.bSnapshot;
+    if (snapshot && !state.clients.some((c) => c.name === snapshot.name) && !state.alumni.some((x) => x.client.name === snapshot.name)) {
+      state.alumni.push({
+        client: { ...snapshot, trust: Math.max(35, snapshot.trust - 10) },
+        leftDay: state.day,
+        returnDay: state.day + ri(10, 24),
+        reason: "分手后缓了一阵，想重新开始",
+      });
+      state.alumni = state.alumni.slice(-12);
+      returnNote = `${snapshot.name}临走说：过阵子缓过来，还想回店里试试。`;
+    }
     log(state, `${couple.aName}和${couple.bName}${label}回访：已经分手了，退费 ${refund} 金币，口碑 −5`, "bad");
-    const res = result("followup-bad", `${label}回访：分手了`, `${dilemma}${help ? "你请他们来店里喝茶调解，还是没能留住。" : "你送了祝福、没有干预，他们还是走散了。"}按规矩退费 ${refund} 金币，口碑 −5。故事收进了故事册。`, "bad", -refund - (help ? 50 : 0), -5);
+    const res = result("followup-bad", `${label}回访：分手了`, `${dilemma}${help ? "你请他们来店里喝茶调解，还是没能留住。" : "你送了祝福、没有干预，他们还是走散了。"}按规矩退费 ${refund} 金币，口碑 −5。故事收进了故事册。${returnNote}`, "bad", -refund - (help ? 50 : 0), -5);
     res.aPortrait = couple.aPortrait;
     res.bPortrait = couple.bPortrait;
     res.aName = couple.aName;
@@ -1256,6 +1644,7 @@ export function resolveEvent(state: GameState, choiceIndex: number): ActionResul
     if (state.clients.length >= capacity) return "店里满员，新客户改天再来。";
     const c = makeClient(state, gender);
     if (vip) { c.vip = true; c.income = Math.max(c.income, ri(80, 150)); }
+    state.periodArrivals += 1;
     state.clients.push(c);
     return `${c.name}（${c.age}岁·${c.job}）进店啦。`;
   };
@@ -1341,43 +1730,131 @@ export function advanceDay(state: GameState, days: number): ActionResult {
   const plan = state.tomorrow;
   for (let d = 0; d < days; d++) {
     state.day += 1;
-    state.slots = 4;
+    state.slots = slotsPerDay(state);
     state.catPetsToday = 0;
     state.catMood = clamp(state.catMood - 5, 0, 100);
-    // patience decay & leaving
+    // a new 30-day period begins: last month's report lands first
+    if (state.day > 1 && (state.day - 1) % 30 === 0) generateMonthlyReport(state, notes);
+    // patience decay & leaving; clients who bonded with the shop may
+    // return later as grown old clients （老客回流） instead of vanishing
     const leaving = state.clients.filter((c) => c.patience <= 1);
     for (const c of leaving) {
-      notes.push(`${c.name}等太久，离开了小店`);
+      state.periodLeft += 1;
       state.reputation = clamp(state.reputation - 2, 0, 999);
+      const bonded = c.trust >= 40 || c.storyUnlocked >= 1 || c.interactions >= 2;
+      if (bonded && Math.random() < 0.75 && !state.alumni.some((x) => x.client.name === c.name)) {
+        state.alumni.push({
+          client: c,
+          leftDay: state.day,
+          returnDay: state.day + ri(7, 21),
+          reason: "等太久先离开，说过阵子还想回来",
+        });
+        state.alumni = state.alumni.slice(-12);
+        notes.push(`${c.name}等太久先离开了（说过阵子还想回来）`);
+      } else {
+        notes.push(`${c.name}等太久，离开了小店`);
+      }
     }
     state.clients = state.clients.filter((c) => c.patience > 1);
     if (state.storyEvent && !state.clients.some((c) => c.id === state.storyEvent?.clientId)) {
       state.storyEvent = null;
     }
-    for (const c of state.clients) c.patience -= 1;
-    // weekly rent
+    for (const c of state.clients) {
+      c.patience -= 1;
+      // long-stay growth: every ~15 days in the shop they loosen up a bit
+      const growth = Math.floor((state.day - c.arrivedDay) / 15);
+      if (growth > c.growthLevel) {
+        c.growthLevel = growth;
+        c.trust = clamp(c.trust + 3, 0, 100);
+        c.wants.incomeMin = Math.max(5, Math.round(c.wants.incomeMin * 0.9));
+        if (days <= 7) notes.push(`🌿 ${c.name}在店里待熟了，要求放宽了些，信任 +3`);
+      }
+    }
+    // weekly rent （高端会馆门面更贵）
     if (state.day % 7 === 0) {
-      const rent = 40 + state.level * 60;
+      const rent = 40 + state.level * 60 + (state.brand === "elite" ? 60 : 0);
       const paid = Math.min(state.coins, rent);
       state.coins -= paid;
       notes.push(`周租金 −${paid} 金币`);
+    }
+    // 老客回流： due alumni walk back in grown, if there is room
+    const capacity0 = (LEVELS[state.level] ?? LEVELS[0])?.capacity ?? 8;
+    for (const alum of [...state.alumni]) {
+      if (alum.returnDay > state.day) continue;
+      if (state.clients.length >= capacity0) { alum.returnDay += 3; continue; }
+      state.alumni = state.alumni.filter((x) => x !== alum);
+      const c = alum.client;
+      const away = state.day - alum.leftDay;
+      c.visits += 1;
+      c.arrivedDay = state.day;
+      c.growthLevel = 0;
+      c.patience = ri(8, 14);
+      c.trust = clamp(c.trust + 12, 0, 100);
+      c.income = Math.round(c.income * rnd(1.05, 1.3));
+      c.wants.incomeMin = Math.max(5, Math.round(c.wants.incomeMin * 0.85));
+      c.failDim = null;
+      c.wingman = 0;
+      if (away >= 180) c.age += 1;
+      c.source = `老客回流·第${c.visits}次进店`;
+      c.growthNote = alum.reason.includes("分手")
+        ? "分手后缓过来了，这次想找个真正合拍的人，条件也放宽了。"
+        : pick([
+            "这段时间升职加薪了，底气足了，要求也更实在。",
+            "出去走了一圈想通了：合拍比条件重要。",
+            "搬回老街附近了，还是觉得这间小店靠谱。",
+            "工作稳定下来了，这次是认真来找对象的。",
+          ]);
+      state.periodReturned += 1;
+      state.clients.push(c);
+      notes.push(`🔁 老客回流：${c.name}（第 ${c.visits} 次进店）回来了——${c.growthNote}`);
+      log(state, `老客回流：${c.name}第 ${c.visits} 次进店，${c.growthNote}`, "good");
     }
     // new arrivals fill toward capacity (keep gender balance-ish);
     // the first day follows yesterday's 明日预告 plan, incl. the VIP tease
     const capacity = (LEVELS[state.level] ?? LEVELS[0])?.capacity ?? 8;
     const planned = d === 0 && plan ? plan.arrivals : null;
-    const arrivals = planned ?? (state.clients.length < capacity - 2 ? ri(1, 2) : state.clients.length < capacity ? 1 : 0);
-    for (let i = 0; i < arrivals && state.clients.length < capacity; i++) {
+    let arrivals = planned ?? (state.clients.length < capacity - 2 ? ri(1, 2) : state.clients.length < capacity ? 1 : 0);
+    // a neighbour's promised referral shows up even if the shop is full
+    // (slightly over capacity is the neighbour squeezing them in)
+    if (state.pendingReferrals.length > 0) arrivals = Math.max(arrivals, 1);
+    for (
+      let i = 0;
+      i < arrivals && (state.clients.length < capacity || (state.pendingReferrals.length > 0 && state.clients.length < capacity + 2));
+      i++
+    ) {
       const fCount = state.clients.filter((c) => c.gender === "f").length;
       const mCount = state.clients.length - fCount;
       const gender: Gender = fCount <= mCount ? "f" : "m";
       const c = makeClient(state, Math.random() < 0.75 ? gender : undefined);
-      if (d === 0 && plan?.vip && i === 0) {
+      state.periodArrivals += 1;
+      // 邻居推荐： queued referrals first, then a passive chance that
+      // grows with total cooperation level; referred clients trust you
+      let referral: NeighborId | null = state.pendingReferrals.shift() ?? null;
+      if (!referral) {
+        const totalLv = state.neighbors.reduce((s, n) => s + n.level, 0);
+        if (totalLv > 0 && Math.random() < Math.min(0.25, totalLv * 0.04)) {
+          const leveled = state.neighbors.filter((n) => n.level > 0);
+          referral = pick(leveled).id;
+        }
+      }
+      if (referral) {
+        const def = NEIGHBOR_DEFS.find((x) => x.id === referral);
+        const nb = state.neighbors.find((n) => n.id === referral);
+        if (nb) nb.referrals += 1;
+        c.source = `${def?.shop ?? "邻居"}推荐`;
+        c.trust = clamp(c.trust + 10, 0, 100);
+        c.patience = Math.min(16, c.patience + 3);
+        notes.push(`🏘️ ${def?.shop ?? "邻居"}推荐 ${c.name}（${c.age}岁·${c.job}）进店，信任更高`);
+      } else if (d === 0 && plan?.vip && i === 0) {
         c.vip = true;
         c.income = Math.max(c.income, ri(80, 150));
         notes.push(`👑 预告中的 VIP ${c.name}（${c.age}岁·${c.job}）进店`);
       } else {
-        notes.push(`${c.name}（${c.age}岁·${c.job}）进店`);
+        if (state.brand === "elite" && !c.vip && Math.random() < 0.1) {
+          c.vip = true;
+          c.income = Math.max(c.income, ri(80, 150));
+        }
+        notes.push(`${c.vip ? "👑 VIP " : ""}${c.name}（${c.age}岁·${c.job}）进店`);
       }
       state.clients.push(c);
     }
@@ -1411,6 +1888,8 @@ export function todoCount(state: GameState): number {
   if (state.storyEvent) n += 1;
   if (state.goalChoices) n += 1;
   if (state.fortuneChoices) n += 1;
+  if (!state.brand) n += 1; // 品牌定位还没选
+  n += state.alumni.filter((a) => a.returnDay === state.day + 1).length;
   // follow-ups due tomorrow also light the dot, so you come back for them
   n += state.couples.filter((c) => c.status !== "broken" && FOLLOWUP_DAYS[c.stage] !== undefined && state.day + 1 - c.startDay === FOLLOWUP_DAYS[c.stage]).length;
   n += state.buddies.filter((b) => b.status !== "drifted" && FOLLOWUP_DAYS[b.stage] !== undefined && state.day + 1 - b.startDay === FOLLOWUP_DAYS[b.stage]).length;
