@@ -76,6 +76,21 @@ export interface GameEvent {
   kind: string;
 }
 
+export interface Fortune {
+  kind: "thread" | "wealth" | "people";
+  label: string;
+  desc: string;
+}
+
+export interface Letter {
+  id: string;
+  day: number;
+  from: string;
+  text: string;
+  aPortrait: string;
+  bPortrait: string;
+}
+
 export interface LogEntry {
   day: number;
   text: string;
@@ -100,6 +115,16 @@ export interface GameState {
   buddyDiscovered: boolean;
   catPetsToday: number;
   catMood: number;
+  // retention pack (optional in old saves; normalizeState fills defaults)
+  fortune: Fortune | null;
+  fortuneChoices: Fortune[] | null;
+  streak: number; // consecutive operating days (acted, then advanced)
+  actedToday: boolean;
+  milestonesClaimed: number[];
+  combo: number; // consecutive successful romance introductions
+  bestCombo: number;
+  letters: Letter[];
+  tomorrow: { arrivals: number; vip: boolean } | null;
   stats: { matched: number; failed: number; earned: number; chats: number; buddies: number };
   seq: number;
 }
@@ -172,8 +197,12 @@ function hashStr(s: string): number {
 
 export function portraitPool(gender: Gender, age: number): string[] {
   if (age >= 42) return gender === "f" ? ["mf01", "mf02", "mf03", "mf04"] : ["mm01", "mm02", "mm03", "mm04"];
-  const prefix = gender === "f" ? "f" : "m";
-  return Array.from({ length: 18 }, (_, i) => `${prefix}${String(i + 1).padStart(2, "0")}`);
+  // f11 is actually male art that slipped into the female set: it belongs
+  // to the young-male pool, never to young women.
+  if (gender === "f") {
+    return Array.from({ length: 18 }, (_, i) => `f${String(i + 1).padStart(2, "0")}`).filter((k) => k !== "f11");
+  }
+  return [...Array.from({ length: 18 }, (_, i) => `m${String(i + 1).padStart(2, "0")}`), "f11"];
 }
 
 function assignPortrait(state: GameState, name: string, gender: Gender, age: number): string {
@@ -251,6 +280,81 @@ function goalOptions(state: GameState): Goal[] {
   ];
 }
 
+const FORTUNES: Fortune[] = [
+  { kind: "thread", label: "🧵 红线签", desc: "今日介绍成功率 +8%" },
+  { kind: "wealth", label: "🪙 财运签", desc: "今日介绍费 +25%" },
+  { kind: "people", label: "💬 人缘签", desc: "全员耐心 +1，今日聊天信任翻倍" },
+];
+
+function fortuneOptions(): Fortune[] {
+  // three distinct signs, shuffled order each morning; pick exactly one
+  return [...FORTUNES].sort(() => Math.random() - 0.5);
+}
+
+function planTomorrow(state: GameState): { arrivals: number; vip: boolean } {
+  const capacity = (LEVELS[state.level] ?? LEVELS[0])?.capacity ?? 8;
+  const arrivals = state.clients.length < capacity - 2 ? ri(1, 2) : 1;
+  const vip = Math.random() < (state.reputation >= 60 ? 0.3 : 0.15);
+  return { arrivals, vip };
+}
+
+const LETTER_LINES = [
+  "谢谢红娘让我们遇见，第一次见面就聊到打烊。",
+  "本来以为相亲很尴尬，结果笑了一整晚，谢谢你。",
+  "你挑的人太对了，我们已经约好下周去爬山。",
+  "感谢牵线！他/她就是我一直想找的那种人。",
+  "店猫也很可爱，下次带喜糖来店里。",
+  "谢谢你没放弃我这个挑剔鬼，终于等到了。",
+];
+
+function addLetter(state: GameState, from: string, aPortrait: string, bPortrait: string, text?: string): void {
+  state.seq += 1;
+  state.letters.unshift({
+    id: `l${state.seq}`, day: state.day, from,
+    text: text ?? pick(LETTER_LINES), aPortrait, bPortrait,
+  });
+  state.letters = state.letters.slice(0, 40);
+}
+
+/** Fill retention-pack defaults and self-heal old saves (incl. f11). */
+export function normalizeState(state: GameState): boolean {
+  let changed = false;
+  const fill = <K extends keyof GameState>(key: K, value: GameState[K]) => {
+    if (state[key] === undefined) { state[key] = value; changed = true; }
+  };
+  fill("fortune", null);
+  fill("fortuneChoices", null);
+  fill("streak", 0);
+  fill("actedToday", false);
+  fill("milestonesClaimed", []);
+  fill("combo", 0);
+  fill("bestCombo", 0);
+  fill("letters", []);
+  fill("tomorrow", null);
+  if (!state.fortune && !state.fortuneChoices) { state.fortuneChoices = fortuneOptions(); changed = true; }
+  if (!state.tomorrow) { state.tomorrow = planTomorrow(state); changed = true; }
+  // f11 self-heal: young women wearing the male f11 portrait get a fresh
+  // unused female portrait; men keeping f11 is correct now.
+  for (const c of state.clients) {
+    if (c.gender === "f" && c.portrait === "f11") {
+      c.portrait = assignPortrait(state, c.name, "f", c.age);
+      changed = true;
+    }
+  }
+  for (const b of state.buddies) {
+    if (b.gender === "f") {
+      if (b.aPortrait === "f11") { b.aPortrait = "f01"; changed = true; }
+      if (b.bPortrait === "f11") { b.bPortrait = "f02"; changed = true; }
+    }
+  }
+  for (const c of state.couples) {
+    // couple order is unknown; only heal when the name is a known female name
+    if (c.aPortrait === "f11" && FEMALE_NAMES.includes(c.aName)) { c.aPortrait = "f03"; changed = true; }
+    if (c.bPortrait === "f11" && FEMALE_NAMES.includes(c.bName)) { c.bPortrait = "f04"; changed = true; }
+  }
+  return changed;
+}
+
 export function newGame(): GameState {
   const state: GameState = {
     version: 1,
@@ -270,13 +374,24 @@ export function newGame(): GameState {
     buddyDiscovered: false,
     catPetsToday: 0,
     catMood: 50,
+    fortune: null,
+    fortuneChoices: null,
+    streak: 0,
+    actedToday: false,
+    milestonesClaimed: [],
+    combo: 0,
+    bestCombo: 0,
+    letters: [],
+    tomorrow: null,
     stats: { matched: 0, failed: 0, earned: 0, chats: 0, buddies: 0 },
     seq: 0,
   };
   for (let i = 0; i < 4; i++) state.clients.push(makeClient(state, "f"));
   for (let i = 0; i < 4; i++) state.clients.push(makeClient(state, "m"));
   state.goalChoices = goalOptions(state);
-  log(state, "街角小铺开张啦，红线牵起来！", "good");
+  state.fortuneChoices = fortuneOptions();
+  state.tomorrow = planTomorrow(state);
+  log(state, "街角小铺开张啦，红线牵起来！先抽一支今日运势签吧。", "good");
   return state;
 }
 
@@ -420,7 +535,22 @@ function bumpGoal(state: GameState, kind: Goal["kind"], amount: number): void {
 function spendSlot(state: GameState): boolean {
   if (state.slots <= 0) return false;
   state.slots -= 1;
+  state.actedToday = true;
   return true;
+}
+
+export function chooseFortune(state: GameState, index: number): ActionResult {
+  if (!state.fortuneChoices) return result("noop", "今日运势已经定啦", "明天再抽新签。", "info");
+  const fortune = state.fortuneChoices[index] ?? state.fortuneChoices[0];
+  if (!fortune) return result("noop", "签筒空了", "", "info");
+  state.fortune = fortune;
+  state.fortuneChoices = null;
+  state.actedToday = true;
+  if (fortune.kind === "people") {
+    for (const c of state.clients) c.patience = Math.min(16, c.patience + 1);
+  }
+  log(state, `今日运势抽到「${fortune.label}」：${fortune.desc}`, "good");
+  return result("fortune", `抽到${fortune.label}`, fortune.desc + "。三签互斥，明天重新抽。", "good");
 }
 
 function result(kind: string, title: string, body: string, tone: ActionResult["tone"], coinsDelta = 0, repDelta = 0): ActionResult {
@@ -435,6 +565,7 @@ export function chooseGoal(state: GameState, index: number): ActionResult {
   if (!goal) return result("noop", "没有可选目标", "", "info");
   state.goal = goal;
   state.goalChoices = null;
+  state.actedToday = true;
   log(state, `今日目标：${goal.label}`);
   return result("goal", "今日目标定啦", goal.label, "info");
 }
@@ -445,7 +576,8 @@ export function talkClient(state: GameState, clientId: string): ActionResult {
   if (!spendSlot(state)) return result("noop", "今天的时段用完啦", "推进到明天再继续接待吧。", "bad");
   state.stats.chats += 1;
   bumpGoal(state, "chat", 1);
-  client.trust = clamp(client.trust + ri(3, 7), 0, 100);
+  const trustGain = ri(3, 7) * (state.fortune?.kind === "people" ? 2 : 1);
+  client.trust = clamp(client.trust + trustGain, 0, 100);
   const order: (keyof Client["revealed"])[] = ["income", "hobbies", "height", "wants", "secret"];
   const next = order.find((k) => !client.revealed[k]);
   if (!next) {
@@ -508,16 +640,22 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
     return { ...result("buddy-fail", "聊得来，但没到结拜火候", `义气契合 ${info.compat}，需要 ≥70 才能结拜${label}。两人耐心各 −1。`, "info", -venue.cost, 0), ...faces };
   }
 
-  const rate = clamp(info.successRate + venue.bonus, 3, 98);
+  const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
+  const rate = clamp(info.successRate + venue.bonus + fortuneBonus, 3, 98);
   const roll = Math.random() * 100;
   if (roll < rate) {
-    state.coins += info.fee;
+    state.combo += 1;
+    state.bestCombo = Math.max(state.bestCombo, state.combo);
+    const comboBonus = state.combo >= 2 ? Math.min((state.combo - 1) * 20, 100) : 0;
+    const wealthBonus = state.fortune?.kind === "wealth" ? Math.round(info.fee * 0.25) : 0;
+    const totalFee = info.fee + comboBonus + wealthBonus;
+    state.coins += totalFee;
     const repGain = info.compat >= 80 ? 6 : info.compat >= 65 ? 4 : 2;
     state.reputation = clamp(state.reputation + repGain, 0, 999);
     state.stats.matched += 1;
-    state.stats.earned += info.fee;
+    state.stats.earned += totalFee;
     bumpGoal(state, "match", 1);
-    bumpGoal(state, "earn", info.fee);
+    bumpGoal(state, "earn", totalFee);
     state.seq += 1;
     state.couples.unshift({
       id: `p${state.seq}`, aName: a.name, bName: b.name,
@@ -526,11 +664,18 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
       stage: 0, status: "together", fee: info.fee,
     });
     state.clients = state.clients.filter((c) => c.id !== a.id && c.id !== b.id);
-    log(state, `${a.name} ❤ ${b.name} 在${venue.name}看对眼啦！介绍费 +${info.fee} 金币，口碑 +${repGain}`, "good");
-    return { ...result("match", "牵线成功！", `${a.name}和${b.name}在${venue.name}聊得火热，当场交换了联系方式。介绍费 +${info.fee} 金币，口碑 +${repGain}。满月、半年、一年记得回访。`, "good", info.fee - venue.cost, repGain), ...faces };
+    addLetter(state, `${a.name} & ${b.name}`, a.portrait, b.portrait);
+    const bonusNote = [
+      comboBonus ? `连击 ×${state.combo} 奖励 +${comboBonus}` : state.combo >= 2 ? "" : "再连成一对有连击奖励",
+      wealthBonus ? `财运签 +${wealthBonus}` : "",
+    ].filter(Boolean).join("，");
+    log(state, `${a.name} ❤ ${b.name} 在${venue.name}看对眼啦！介绍费 +${totalFee} 金币，口碑 +${repGain}${state.combo >= 2 ? `，连击 ×${state.combo}` : ""}`, "good");
+    return { ...result("match", state.combo >= 2 ? `牵线成功 · 连击 ×${state.combo}！` : "牵线成功！", `${a.name}和${b.name}在${venue.name}聊得火热，当场交换了联系方式。介绍费 +${totalFee} 金币${bonusNote ? `（${bonusNote}）` : ""}，口碑 +${repGain}。感谢信已收进情侣相册，满月、半年、一年记得回访。`, "good", totalFee - venue.cost, repGain), ...faces };
   }
 
   state.stats.failed += 1;
+  const lostCombo = state.combo;
+  state.combo = 0;
   const weakest = [...info.dims].sort((x, y) => x.score - y.score)[0];
   for (const c of [a, b]) {
     c.patience = Math.max(1, c.patience - 2);
@@ -540,7 +685,7 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
   const repLoss = info.compat < 45 ? 3 : 1;
   state.reputation = clamp(state.reputation - repLoss, 0, 999);
   log(state, `${a.name}和${b.name}在${venue.name}没看对眼，口碑 −${repLoss}`, "bad");
-  return { ...result("match-fail", "没看对眼…", `${a.name}和${b.name}在${venue.name}尬聊了一场。短板在「${weakest?.label ?? "缘分"}」，两人记住了这次教训，耐心各 −2，口碑 −${repLoss}。换个组合再试，或先聊天打听摸清底细。`, "bad", -venue.cost, -repLoss), ...faces };
+  return { ...result("match-fail", "没看对眼…", `${a.name}和${b.name}在${venue.name}尬聊了一场。短板在「${weakest?.label ?? "缘分"}」，两人记住了这次教训，耐心各 −2，口碑 −${repLoss}${lostCombo >= 2 ? `，连击 ×${lostCombo} 中断` : ""}。换个组合再试，或先聊天打听摸清底细。`, "bad", -venue.cost, -repLoss), ...faces };
 }
 
 const FOLLOWUP_DAYS = [30, 180, 365];
@@ -577,6 +722,8 @@ export function claimFollowup(state: GameState, coupleId: string): ActionResult 
     couple.status = "married";
     body = `${couple.aName}和${couple.bName}领证啦！喜糖红包 +${payout} 金币，口碑 +${repGain}。月老殿的招牌又亮了一分。`;
   }
+  addLetter(state, `${couple.aName} & ${couple.bName}`, couple.aPortrait, couple.bPortrait,
+    stageIdx === 2 ? "我们领证啦！喜糖随后就到，谢谢红娘把我们牵到一起。" : `${label}啦，感情越来越好，谢谢你当初的介绍。`);
   log(state, `${couple.aName} ❤ ${couple.bName} ${label}回访圆满，红包 +${payout} 金币`, "good");
   const res = result("followup", `${label}回访圆满`, body, "good", payout, repGain);
   res.aPortrait = couple.aPortrait;
@@ -739,8 +886,36 @@ export function resolveEvent(state: GameState, choiceIndex: number): ActionResul
   }
 }
 
+const STREAK_MILESTONES = [
+  { days: 3, coins: 60, rep: 2 },
+  { days: 7, coins: 150, rep: 4 },
+  { days: 14, coins: 320, rep: 6 },
+  { days: 30, coins: 800, rep: 10 },
+  { days: 60, coins: 1800, rep: 15 },
+  { days: 100, coins: 3500, rep: 25 },
+];
+
 export function advanceDay(state: GameState, days: number): ActionResult {
   const notes: string[] = [];
+  // operating streak: counts once per advance, only if you actually worked
+  // today (jumping +30 days cannot farm it)
+  if (state.actedToday) {
+    state.streak += 1;
+    for (const m of STREAK_MILESTONES) {
+      if (state.streak >= m.days && !state.milestonesClaimed.includes(m.days)) {
+        state.milestonesClaimed.push(m.days);
+        state.coins += m.coins;
+        state.reputation = clamp(state.reputation + m.rep, 0, 999);
+        notes.push(`🔥 连续经营 ${m.days} 天里程碑！奖励 ${m.coins} 金币、口碑 +${m.rep}`);
+        log(state, `连续经营 ${m.days} 天里程碑达成，奖励 ${m.coins} 金币、口碑 +${m.rep}`, "good");
+      }
+    }
+  } else if (state.streak > 0) {
+    notes.push(`昨天没开工，连续经营中断（曾连营 ${state.streak} 天）`);
+    state.streak = 0;
+  }
+  state.actedToday = false;
+  const plan = state.tomorrow;
   for (let d = 0; d < days; d++) {
     state.day += 1;
     state.slots = 4;
@@ -761,20 +936,30 @@ export function advanceDay(state: GameState, days: number): ActionResult {
       state.coins -= paid;
       notes.push(`周租金 −${paid} 金币`);
     }
-    // new arrivals fill toward capacity (keep gender balance-ish)
+    // new arrivals fill toward capacity (keep gender balance-ish);
+    // the first day follows yesterday's 明日预告 plan, incl. the VIP tease
     const capacity = (LEVELS[state.level] ?? LEVELS[0])?.capacity ?? 8;
-    const arrivals = state.clients.length < capacity - 2 ? ri(1, 2) : state.clients.length < capacity ? 1 : 0;
+    const planned = d === 0 && plan ? plan.arrivals : null;
+    const arrivals = planned ?? (state.clients.length < capacity - 2 ? ri(1, 2) : state.clients.length < capacity ? 1 : 0);
     for (let i = 0; i < arrivals && state.clients.length < capacity; i++) {
       const fCount = state.clients.filter((c) => c.gender === "f").length;
       const mCount = state.clients.length - fCount;
       const gender: Gender = fCount <= mCount ? "f" : "m";
       const c = makeClient(state, Math.random() < 0.75 ? gender : undefined);
+      if (d === 0 && plan?.vip && i === 0) {
+        c.vip = true;
+        c.income = Math.max(c.income, ri(80, 150));
+        notes.push(`👑 预告中的 VIP ${c.name}（${c.age}岁·${c.job}）进店`);
+      } else {
+        notes.push(`${c.name}（${c.age}岁·${c.job}）进店`);
+      }
       state.clients.push(c);
-      notes.push(`${c.name}（${c.age}岁·${c.job}）进店`);
     }
-    // goal refresh
+    // goal + fortune refresh
     state.goal = null;
     state.goalChoices = goalOptions(state);
+    state.fortune = null;
+    state.fortuneChoices = fortuneOptions();
     // random event (only surface on the final day of a jump)
     if (d === days - 1 && !state.event && Math.random() < 0.45) {
       const ev = pick(EVENTS);
@@ -785,6 +970,7 @@ export function advanceDay(state: GameState, days: number): ActionResult {
     state.couples.filter((c) => c.status !== "broken" && dueFollowup(state, c.startDay, c.stage)).length +
     state.buddies.filter((b) => b.status !== "drifted" && dueFollowup(state, b.startDay, b.stage)).length;
   if (dueCount > 0) notes.push(`有 ${dueCount} 个回访到期，记得去情侣页领取`);
+  state.tomorrow = planTomorrow(state);
   const summary = notes.length ? notes.join("；") + "。" : "平静的一天。";
   log(state, `第 ${state.day} 天：${summary}`);
   return result("advance", `来到第 ${state.day} 天`, summary, "info");
@@ -797,5 +983,9 @@ export function todoCount(state: GameState): number {
   n += state.clients.filter((c) => c.patience <= 2).length;
   if (state.event) n += 1;
   if (state.goalChoices) n += 1;
+  if (state.fortuneChoices) n += 1;
+  // follow-ups due tomorrow also light the dot, so you come back for them
+  n += state.couples.filter((c) => c.status !== "broken" && FOLLOWUP_DAYS[c.stage] !== undefined && state.day + 1 - c.startDay === FOLLOWUP_DAYS[c.stage]).length;
+  n += state.buddies.filter((b) => b.status !== "drifted" && FOLLOWUP_DAYS[b.stage] !== undefined && state.day + 1 - b.startDay === FOLLOWUP_DAYS[b.stage]).length;
   return n;
 }

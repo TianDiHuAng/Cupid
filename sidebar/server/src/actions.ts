@@ -2,8 +2,8 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { eq } from "drizzle-orm";
 import * as schema from "./schema";
 import {
-  advanceDay, allPairs, chooseGoal, claimBuddyFollowup, claimFollowup,
-  introduce, newGame, petCat, resolveEvent, talkClient, todoCount, upgrade,
+  advanceDay, allPairs, chooseFortune, chooseGoal, claimBuddyFollowup, claimFollowup,
+  introduce, newGame, normalizeState, petCat, resolveEvent, talkClient, todoCount, upgrade,
   type ActionResult, type GameState, type ViewMode,
 } from "./game";
 
@@ -22,7 +22,10 @@ async function loadState(ctx: Ctx): Promise<GameState> {
   if (row) {
     try {
       const parsed = JSON.parse(row.state) as GameState;
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.clients)) return parsed;
+      if (parsed && parsed.version === 1 && Array.isArray(parsed.clients)) {
+        if (normalizeState(parsed)) await saveState(ctx, parsed);
+        return parsed;
+      }
     } catch { /* fresh game below */ }
   }
   const fresh = newGame();
@@ -69,6 +72,12 @@ export const Actions = {
         state.viewMode = args.mode as ViewMode;
         return { kind: "mode", title: "", body: "", tone: "info", coinsDelta: 0, repDelta: 0 };
       }),
+  }),
+  chooseFortune: defineAction({
+    description: "每日运势抽签三选一（红线签成功率+8%/财运签介绍费+25%/人缘签耐心与信任），互斥，明天重抽。",
+    request: z.object({ index: z.number().int().min(0).max(2) }),
+    response: envelopeSchema,
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => chooseFortune(s, args.index)),
   }),
   chooseGoal: defineAction({
     description: "从三个每日目标里选一个作为今日目标，达成有金币口碑奖励。",

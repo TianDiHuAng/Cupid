@@ -182,7 +182,12 @@ export function App() {
         <p className="font-sign text-[15px] font-bold leading-tight">❤ {level.name}</p>
         <p className="shrink-0 text-xs text-[var(--dim)]">第 {state.day} 天 · 时段 {"●".repeat(state.slots)}{"○".repeat(Math.max(0, 4 - state.slots))}</p>
       </div>
-      <p className="mt-0.5 text-xs text-[var(--dim)]">🪙 {state.coins} 金币 · 口碑 {state.reputation} · 情侣 {state.stats.matched} 对</p>
+      <p className="mt-0.5 text-xs text-[var(--dim)]">
+        🪙 {state.coins} 金币 · 口碑 {state.reputation} · 情侣 {state.stats.matched} 对
+        {state.streak > 0 && <span className="font-bold text-[var(--accent)]"> · 🔥连营 {state.streak} 天</span>}
+        {state.combo >= 2 && <span className="font-bold text-[var(--accent)]"> · ⚡连击 ×{state.combo}</span>}
+        {state.fortune && <span> · {state.fortune.label}</span>}
+      </p>
       <div className="mt-2 flex rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="group" aria-label="形态切换">
         {MODES.map((m) => (
           <button
@@ -236,6 +241,55 @@ export function App() {
           </div>
         </>
       ) : null}
+    </section>
+  );
+
+  const dueTomorrow =
+    state.couples.filter((c) => c.status !== "broken" && FOLLOWUP_DAYS[c.stage] !== undefined && state.day + 1 - c.startDay === FOLLOWUP_DAYS[c.stage]).length +
+    state.buddies.filter((b) => b.status !== "drifted" && FOLLOWUP_DAYS[b.stage] !== undefined && state.day + 1 - b.startDay === FOLLOWUP_DAYS[b.stage]).length;
+  const urgentCount = state.clients.filter((c) => c.patience <= 2).length;
+
+  const fortuneCard = (
+    <section aria-label="每日运势" className="rounded-2xl border border-[var(--gold)]/60 bg-[var(--surface)] p-3 shadow-sm">
+      {state.fortuneChoices ? (
+        <>
+          <p className="text-sm font-bold">🎋 今日运势抽签 <span className="text-xs font-normal text-[var(--dim)]">三选一，互斥，明天重抽</span></p>
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
+            {state.fortuneChoices.map((f, i) => (
+              <button
+                key={f.kind}
+                type="button"
+                disabled={busy}
+                aria-label={`抽${f.label}：${f.desc}`}
+                onClick={() => act(() => api.chooseFortune({ index: i }))}
+                className="rounded-xl bg-[var(--surface-2)] px-1.5 py-2 text-center transition hover:ring-2 hover:ring-[var(--gold)]"
+              >
+                <span className="block text-sm font-bold">{f.label}</span>
+                <span className="mt-0.5 block text-[11px] leading-tight text-[var(--dim)]">{f.desc}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : state.fortune ? (
+        <p className="text-sm">
+          <span className="font-bold">{state.fortune.label}</span>
+          <span className="text-[var(--dim)]"> · {state.fortune.desc}（今日生效）</span>
+          {state.streak > 0 && <span className="float-right text-xs font-bold text-[var(--accent)]">🔥连营 {state.streak} 天</span>}
+        </p>
+      ) : null}
+    </section>
+  );
+
+  const tomorrowCard = (
+    <section aria-label="明日预告" className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] shadow-sm">
+      <span className="font-bold">🔮 明日预告</span>
+      <span className="text-[var(--dim)]">
+        {" "}· 来客约 {state.tomorrow?.arrivals ?? 1} 位{state.tomorrow?.vip ? "，其中有 👑VIP 登门" : ""}
+        {dueTomorrow > 0 ? ` · 🧧 ${dueTomorrow} 个回访明天到期` : ""}
+        {urgentCount > 0 ? ` · ⏳ ${urgentCount} 位客户耐心告急` : ""}
+        {state.combo >= 1 ? ` · ⚡连击 ×${state.combo} 别断` : ""}
+      </span>
+      {(dueTomorrow > 0 || urgentCount > 0) && <span className="pulse-dot ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--accent)] align-middle" aria-label="有待办" />}
     </section>
   );
 
@@ -349,6 +403,44 @@ export function App() {
 
   const couplesTab = (
     <div className="flex flex-col gap-3">
+      {state.couples.length > 0 && (
+        <section aria-label="情侣相册" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
+          <h2 className="text-sm font-bold">📸 情侣相册 <span className="font-normal text-[var(--dim)]">（{state.couples.length} 对 · 感谢信 {state.letters.length} 封）</span></h2>
+          <div className={`mt-2 grid gap-2 ${mode === "wide" ? "grid-cols-4" : "grid-cols-3"}`}>
+            {state.couples.slice(0, mode === "wide" ? 12 : 9).map((c) => (
+              <figure key={c.id} className="overflow-hidden rounded-xl bg-[var(--surface-2)] text-center">
+                <span className="flex">
+                  <img src={portraitSrc(c.aPortrait)} alt={c.aName} className="h-14 w-1/2 object-cover object-top" />
+                  <img src={portraitSrc(c.bPortrait)} alt={c.bName} className="h-14 w-1/2 object-cover object-top" />
+                </span>
+                <figcaption className="truncate px-1 py-1 text-[11px]">
+                  {c.status === "married" ? "💍" : c.status === "broken" ? "💔" : "❤️"} {c.aName}×{c.bName}
+                  <span className="block text-[var(--dim)]">第{c.startDay}天 · 契合{c.compat}</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          {state.letters.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-sm font-bold text-[var(--accent)]">💌 感谢信收藏（{state.letters.length}）</summary>
+              <ul className="mt-2 flex max-h-64 flex-col gap-2 overflow-y-auto">
+                {state.letters.map((l) => (
+                  <li key={l.id} className="flex gap-2 rounded-xl bg-[var(--surface-2)] px-2.5 py-2 text-[13px] leading-snug">
+                    <span className="flex shrink-0 -space-x-2">
+                      <img src={portraitSrc(l.aPortrait)} alt="" className="h-8 w-8 rounded-full object-cover object-top" />
+                      <img src={portraitSrc(l.bPortrait)} alt="" className="h-8 w-8 rounded-full object-cover object-top" />
+                    </span>
+                    <span>
+                      <span className="block text-[11px] text-[var(--dim)]">第{l.day}天 · {l.from}</span>
+                      {l.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
       {(dueCouples.length > 0 || dueBuddies.length > 0) && (
         <p className="rounded-2xl bg-[var(--accent-soft)] px-3 py-2 text-sm font-bold text-[var(--accent)]">
           🔔 {dueCouples.length + dueBuddies.length} 个回访到期，点下面领取
@@ -480,6 +572,9 @@ export function App() {
             [`🪙${state.stats.earned}`, "累计介绍费"],
             [`${state.stats.chats}`, "聊天打听"],
             [`${state.day}`, "开店天数"],
+            [`🔥${state.streak}`, "连续经营"],
+            [`⚡${state.bestCombo}`, "最高连击"],
+            [`💌${state.letters.length}`, "感谢信"],
           ].map(([value, label]) => (
             <div key={label} className="rounded-xl bg-[var(--surface-2)] px-1 py-2">
               <p className="text-base font-bold">{value}</p>
@@ -570,15 +665,19 @@ export function App() {
         {clientGrid}
       </div>
       <div className="flex flex-col gap-3">
+        {fortuneCard}
         {goalCard}
         {pairPanel}
+        {tomorrowCard}
       </div>
     </div>
   ) : (
     <div className="flex flex-col gap-3">
       <ShopScene clients={state.clients} selectedIds={selected} coupleCount={state.couples.length} onSelect={toggleSelect} onCat={petCat} catHappy={catHappy} tall={false} />
+      {fortuneCard}
       {goalCard}
       {pairPanel}
+      {tomorrowCard}
       {clientGrid}
     </div>
   );
@@ -616,6 +715,13 @@ export function App() {
                 </p>
                 <p className="truncate text-[var(--dim)]">
                   店里 {state.clients.length} 位客户 · 情侣 {state.couples.filter((c) => c.status !== "broken").length} 对
+                  {state.streak > 0 ? ` · 🔥连营${state.streak}天` : ""}
+                  {state.combo >= 2 ? ` · ⚡连击×${state.combo}` : ""}
+                </p>
+                <p className="truncate text-[var(--dim)]">
+                  {state.fortuneChoices
+                    ? "🎋 今日运势还没抽，点开抽一支"
+                    : `🔮 明日来客约 ${state.tomorrow?.arrivals ?? 1} 位${state.tomorrow?.vip ? "（有VIP）" : ""}${dueTomorrow > 0 ? ` · ${dueTomorrow} 个回访到期` : ""}`}
                 </p>
               </div>
               {data.todo > 0 && (
@@ -907,7 +1013,9 @@ function PairDetail({
   if (!a || !b) return null;
   const venueInfo = VENUES.find((v) => v.id === venue) ?? VENUES[0]!;
   const hideScore = pair.sameSex && !state.buddyDiscovered;
-  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus));
+  const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
+  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus + fortuneBonus));
+  const comboNext = state.combo >= 1 ? Math.min(state.combo * 20, 100) : 0;
   const verdict = pair.sameSex
     ? pair.compat >= 70 ? "义气冲天，能结拜！" : "聊得来，火候未到"
     : pair.compat >= 85 ? "天作之合！" : pair.compat >= 70 ? "很有戏" : pair.compat >= 55 ? "可以试试" : pair.compat >= 42 ? "有点勉强" : "大概率尬聊";
@@ -983,7 +1091,7 @@ function PairDetail({
           ? hideScore
             ? "🧵 介绍认识（1 时段）"
             : `🍻 介绍结拜（1 时段 · 义气 ${pair.compat}${pair.compat >= 70 ? "，能成！" : "，需≥70"}）`
-          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}% · 成了赚 🪙${pair.fee}）`}
+          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}%${fortuneBonus ? " 含红线签+8" : ""} · 成了赚 🪙${pair.fee}${state.fortune?.kind === "wealth" ? "+财运签25%" : ""}${comboNext ? `+连击${comboNext}` : ""}）`}
       </button>
       {state.slots <= 0 && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">时段用完啦，先推进一天</p>}
       {state.coins < venueInfo.cost && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">金币不够订{venueInfo.name}，换个免费场子</p>}

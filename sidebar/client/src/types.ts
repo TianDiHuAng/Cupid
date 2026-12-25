@@ -70,6 +70,21 @@ export interface GameEvent {
   kind: string;
 }
 
+export interface Fortune {
+  kind: "thread" | "wealth" | "people";
+  label: string;
+  desc: string;
+}
+
+export interface Letter {
+  id: string;
+  day: number;
+  from: string;
+  text: string;
+  aPortrait: string;
+  bPortrait: string;
+}
+
 export interface GameState {
   version: number;
   day: number;
@@ -90,6 +105,15 @@ export interface GameState {
   catMood: number;
   stats: { matched: number; failed: number; earned: number; chats: number; buddies: number };
   seq: number;
+  fortune: Fortune | null;
+  fortuneChoices: Fortune[] | null;
+  streak: number;
+  actedToday: boolean;
+  milestonesClaimed: number[];
+  combo: number;
+  bestCombo: number;
+  letters: Letter[];
+  tomorrow: { arrivals: number; vip: boolean } | null;
 }
 
 export interface PairInfo {
