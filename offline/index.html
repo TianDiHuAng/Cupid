@@ -102,6 +102,19 @@ header.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom
 .album-card .phs img+img{margin-left:-14px}
 .letter{border:1px solid var(--line);background:#fffdf6;border-radius:13px;padding:10px 12px;margin-bottom:9px}
 .letter p{margin:5px 0 0;color:var(--dim);font-size:13px;line-height:1.6}
+/* ---------- 人物故事册 ---------- */
+.story-text{text-align:left;font-size:14.5px;line-height:1.85;margin:8px 0;color:var(--ink)}
+.story-chap{text-align:left;margin:12px 0 2px;color:var(--accent);font-size:13px;letter-spacing:1px}
+.story-ending{text-align:left;margin:12px 0 4px;padding:9px 12px;background:var(--goldbg);border:1px solid #ecd29a;border-radius:11px;font-size:13.5px;color:#8a6414;font-weight:700}
+.book{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px}
+.book-card{border:1px solid var(--line);background:linear-gradient(180deg,#fffdf6,var(--card2));border-radius:13px;padding:11px;text-align:left;transition:all .15s;width:100%}
+.book-card:hover{border-color:var(--gold);transform:translateY(-2px)}
+.book-card .phs{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.book-card .phs img{width:44px;height:44px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #fff;background:#f3e2d3}
+.book-card b{font-size:14px;display:block;line-height:1.35}
+.book-card .dots{letter-spacing:3px;color:var(--gold);font-size:13px}
+.book-card .end{font-size:11.5px;color:#8a6414;font-weight:700;margin-top:4px;line-height:1.45}
+.detail-story{text-align:left;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
 /* ---------- scene ---------- */
 #sceneWrap{margin-bottom:12px}
 #scene{position:relative;height:300px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);
@@ -335,7 +348,7 @@ var LEVELS = [
   {lv:5,name:"月老殿",cap:14,feeMul:1.8,rent:150,cost:9000}
 ];
 var SKILLS = [
-  {id:"eye",icon:"👁️",name:"火眼金睛",desc:"看穿一位客户全部底细",cd:2,needClient:true},
+  {id:"eye",icon:"👁️",name:"火眼金睛",desc:"看穿底细，并读出来历章",cd:2,needClient:true},
   {id:"talk",icon:"🗣️",name:"金牌话术",desc:"下一次介绍成功率 +12%",cd:2},
   {id:"yuelao",icon:"🧵",name:"月老显灵",desc:"今日所有介绍契合 +8",cd:3},
   {id:"calm",icon:"🍵",name:"安抚人心",desc:"全店耐心 +14、信任 +6",cd:2}
@@ -346,9 +359,10 @@ var GOAL_POOL = [
   {id:"chat3",name:"摸清底细",desc:"今天聊天打听 3 次",target:3,reward:60,unit:"次"},
   {id:"rep5",name:"口碑发酵",desc:"今天口碑净增 5 点",target:5,reward:90,unit:"点"},
   {id:"match2",name:"双喜临门",desc:"今天成功介绍 2 对",target:2,reward:180,unit:"对"},
-  {id:"buddy1",name:"义结金兰",desc:"今天促成 1 对铁子结拜",target:1,reward:70,unit:"对"}
+  {id:"buddy1",name:"义结金兰",desc:"今天促成 1 对铁子结拜",target:1,reward:70,unit:"对"},
+  {id:"story1",name:"听一段故事",desc:"今天解锁 1 章人物小传",target:1,reward:70,unit:"章"}
 ];
-var BUBBLES = ["希望今天能遇到对的人…","红娘的眼光我信得过","有点紧张","他/她会喜欢我吗？","这家店口碑不错","慢慢来，不着急","姻缘天注定","想找个能聊得来的","猫猫好可爱","今天的茶真香"];
+var BUBBLES = ["希望今天能遇到对的人…","红娘的眼光我信得过","有点紧张","他/她会喜欢我吗？","这家店口碑不错","慢慢来，不着急","姻缘天注定","想找个能聊得来的","猫猫好可爱","今天的茶真香","我有个故事，你想听吗？","心愿说出来就不灵了…还是说吧"];
 var STAFF_POOL = [
   {name:"小红（接待助理）",hire:300,wage:25},{name:"阿强（气氛组）",hire:350,wage:30},
   {name:"玲玲（金牌红娘）",hire:600,wage:45},{name:"老周（姻缘顾问）",hire:800,wage:60}
@@ -376,6 +390,125 @@ var LETTER_TEMPLATES = [
   "您帮我们跨过了最难的第一步，剩下的路我们一起走。"
 ];
 
+
+/* ---------- 人物故事：三章小传（来历 / 心结 / 愿望） ----------
+   每位客户生成时按性格/价值观/爱好/标签/职业匹配一篇小传；
+   心结解释雷区成因，愿望对上场子/话题/对方特质时给介绍加成。 */
+var STORY_CHAPTERS = ["来历","心结","愿望"];
+var STORY_GATES = [40,65,80]; /* 解锁各章所需信任（愿望章也可由撮合成功解锁） */
+var DB_WHY = {
+  "抽烟":"所以{ta}把话说在前头：闻不了烟味。不是挑剔，是{ta}父亲抽了半辈子烟，晚年咳得整夜睡不着，{ta}在医院陪护了整整一个冬天。",
+  "爱喝酒":"所以{ta}对酒格外敏感：上一段里对方一喝多就翻旧账，吵到邻居敲门。{ta}说，日子可以平淡，但不能提心吊胆。",
+  "夜猫子":"所以{ta}坚持作息要规律：{ta}见过太多感情败给「一个睡了、一个刚醒」，连好好说句话的时间都凑不齐。",
+  "加班狂":"所以{ta}不想再找个天天加班的人：上一段最长的一次，两个人同城却一个月没见上面，感情就是这么凉的。",
+  "宅":"所以{ta}受不了太宅的人：{ta}的周末要出门、要见朋友、要晒太阳，闷在家里的人生，{ta}已经替上一段过够了。",
+  "话痨":"所以{ta}喜欢安静：{ta}的工作整天要说话，回到家只想听听水声。话太多的人，会让{ta}觉得连呼吸都要排队。",
+  "社恐":"所以{ta}希望对方能融入自己的朋友圈：{ta}的发小们像家人一样，每次聚会带不出去的人，久了{ta}自己先心虚。",
+  "洁癖":"所以{ta}怕洁癖到苛刻的人：上一段里连毛巾叠法都要吵，{ta}说，家是放松的地方，不是接受检查的地方。"
+};
+var STORY_ARCS = [
+  {id:"cat",icon:"🐱",title:"为猫留灯的人",
+   fits:function(c){return c.tags.indexOf("爱猫")>=0||c.hobbies.indexOf("养猫")>=0;},
+   origin:"{name}独居的第三年，捡回一只瘦得只剩骨头的橘猫，取名「年糕」。如今{ta}下班再晚，玄关都留一盏小灯——不是给自己，是怕年糕摸黑撞翻水碗。朋友笑{ta}把猫当孩子养，{ta}说：它先把我当家人。",
+   knot:"上一段谈到谈婚论嫁，对方一句「婚后把猫送走吧」让{ta}当场冷了脸。{ta}不是分不清轻重，只是怕：连一只猫都容不下的人，往后也容不下{ta}的全部生活。",
+   wish:{kind:"trait",field:"tags",value:"爱猫",label:"对方也爱猫",text:"{name}的心愿很小：找个愿意给年糕留个位置的人。沙发可以分一半，罐头可以多买一箱，只要那个人进门先跟猫打招呼，{ta}就觉得这日子有盼头。"}},
+  {id:"nightowl",icon:"🌙",title:"夜班电台",
+   fits:function(c){return c.tags.indexOf("夜猫子")>=0||["护士","医生","程序员"].indexOf(c.job)>=0;},
+   origin:"{name}是{job}，作息和城市错开半拍：别人睡下时{ta}刚开工，别人晨跑时{ta}才回家。{ta}的手机里存着凌晨四点的街道照片，说那是这座城市最诚实的样子。",
+   knot:"上一段败给时差。对方抱怨「谈恋爱像留言板」，{ta}试过调班、试过硬撑，最后在一次夜班后睡过了约会。{ta}说：不是不爱，是醒着的时间总凑不到一起。",
+   wish:{kind:"venue",target:"cafe",label:"去安静的咖啡馆慢慢聊",text:"{name}想在白天约一次会：安安静静的咖啡馆，阳光落在桌上，{ta}不用赶时间、不用打哈欠，就慢慢把话说完。这样的下午，{ta}一年也凑不出几个。"}},
+  {id:"hometown",icon:"🏠",title:"回不去的故乡",
+   fits:function(c){return c.values==="顾家";},
+   origin:"{name}从小镇考出来，一路读到在这座城市站稳脚跟。{ta}的书桌上压着一张老照片：院子里的石榴树、母亲的围裙。每次视频，母亲都说「别惦记家里」，{ta}都把镜头转向窗外，假装在看风景。",
+   knot:"家里催得紧，{ta}却迟迟定不下来。{ta}怕的不是结婚，是怕找的人不理解：为什么每个月要寄钱回家，为什么假期总要回小镇。{ta}说，那不是负担，那是来处。",
+   wish:{kind:"trait",field:"values",value:"顾家",label:"对方也顾家",text:"{name}想找个同样把家人放在心上的人。逢年过节两边轮着回，石榴熟了有人陪{ta}一起摘。{ta}说，成家不是离开原来的家，是把家变大。"}},
+  {id:"career",icon:"🚀",title:"把野心写在脸上",
+   fits:function(c){return c.values==="拼事业"||c.tags.indexOf("加班狂")>=0;},
+   origin:"{name}做{job}，是同龄人里升得最快的那种。{ta}的备忘录密密麻麻，唯独感情那一栏空了三年。{ta}说不是没人追，是{ta}总在说「等忙完这阵」——而这阵，好像永远忙不完。",
+   knot:"前任分手时说：「你心里只有工作，我排在待办事项最后一位。」{ta}当时没反驳，因为那周{ta}确实爽约了三次。这句话{ta}记到现在，夜里想起来还会坐起来发呆。",
+   wish:{kind:"topic",target:"work",label:"聊工作生活",text:"{name}想找个能聊工作的人：听得懂{ta}的项目、接得住{ta}的野心，不用{ta}把自己调成「不谈工作」模式。{ta}说，势均力敌的聊天，比鲜花更让{ta}心动。"}},
+  {id:"free",icon:"🕊️",title:"风一样的旅人",
+   fits:function(c){return c.values==="爱自由"||c.hobbies.indexOf("旅行")>=0;},
+   origin:"{name}的护照盖满了章，{ta}在雪山脚下煮过泡面，也在海岛的吊床上睡过整夜。朋友都说{ta}活得潇洒，只有{ta}自己知道：每次看日落，{ta}都会下意识想「要是有人一起看就好了」。",
+   knot:"上一段里，对方想把{ta}「安定下来」：删掉旅行计划，换一份清闲工作。{ta}试着配合了半年，闷得像被关进玻璃罐。{ta}说，爱不该是把一个人修剪成另一个样子。",
+   wish:{kind:"venue",target:"park",label:"去公园野餐",text:"{name}的心愿是找个能一起出发的人。第一次见面别太正式，公园野餐就好：草地、微风、随便聊聊去过的地方。{ta}说，能一起看风景的人，才走得远。"}},
+  {id:"romantic",icon:"🌹",title:"相信一见钟情",
+   fits:function(c){return c.values==="浪漫主义";},
+   origin:"{name}从小看童话长大，{age}岁了还相信心跳漏拍那一下。{ta}的抽屉里收着电影票根、干花和没寄出去的信。朋友劝{ta}现实点，{ta}说：现实已经够现实了，感情里留一点梦，不过分吧。",
+   knot:"{ta}被「现实」打碎过一次：对方条件样样合适，就是没感觉，{ta}硬着头皮谈了两个月，每天都像在完成任务。分开那天{ta}反而松了口气——原来将就，比孤单更难熬。",
+   wish:{kind:"venue",target:"park",label:"去公园野餐",text:"{name}想在有阳光和草地的地方遇见对的人。公园野餐、慢慢散步、聊聊各自相信的东西。{ta}说，心动这件事，场景对了，成功率翻倍。"}},
+  {id:"zen",icon:"🍵",title:"佛系养生派",
+   fits:function(c){return c.values==="佛系养生";},
+   origin:"{name}的保温杯里泡着枸杞，手机壁纸是「早睡」。{ta}做{job}，却把日子过得像退休：晨起打八段锦，晚上十点关灯。朋友笑{ta}提前养老，{ta}笑而不语，给每个人倒了杯养生茶。",
+   knot:"没人知道，{ta}年轻时是拼命三郎，连续加班到住院，醒来时病房里只有护工。{ta}说那一刻想通了：钱赚不完，命只有一条。只是这份通透，有时也让{ta}显得「没上进心」。",
+   wish:{kind:"venue",target:"cafe",label:"去安静的咖啡馆慢慢聊",text:"{name}想找个能一起慢慢变老的人。第一次见面，咖啡馆就好，不吵不闹，聊聊各自的养生心得。{ta}说，日子细水长流，感情也一样。"}},
+  {id:"foodie",icon:"🍳",title:"一碗热汤面",
+   fits:function(c){return c.hobbies.indexOf("做饭")>=0||c.hobbies.indexOf("烘焙")>=0||c.tags.indexOf("爱做饭")>=0;},
+   origin:"{name}的拿手菜是番茄鸡蛋面，简单，却做了上千遍。{ta}说小时候生病，母亲就煮这个，热气一冒，病就好了一半。如今{ta}的厨房调料齐全，唯独缺一个等开饭的人。",
+   knot:"{ta}曾为前任学了一整套菜谱，川菜粤菜轮着做。分手后{ta}一个人吃火锅，点鸳鸯锅都觉得浪费。{ta}说，厨艺没退步，只是做给谁吃这件事，突然没了答案。",
+   wish:{kind:"trait",field:"hobbies",value:"做饭",label:"对方也爱做饭",text:"{name}想找个同样爱下厨的人：周末一起逛菜市场，你切菜我掌勺，吵吵闹闹也是一顿饭。{ta}说，能把日子过出烟火气的人，最值得托付。"}},
+  {id:"gamer",icon:"🎮",title:"峡谷里的孤勇者",
+   fits:function(c){return c.hobbies.indexOf("打游戏")>=0||c.tags.indexOf("爱打游戏")>=0;},
+   origin:"{name}白天是{job}，晚上是峡谷里的大神。{ta}的操作行云流水，队友都喊{ta}「定海神针」。只是每次五排散场，{ta}看着空荡荡的房间，总觉得胜利的喜悦没人分享，少了一半。",
+   knot:"前任嫌{ta}玩游戏「幼稚」，把{ta}的账号密码改了。{ta}没吵，默默把游戏卸了，三个月后又装回来。{ta}说，爱好不是原罪，容不下爱好的人，才走不长。",
+   wish:{kind:"venue",target:"escape",label:"去密室逃脱",text:"{name}想找个能并肩作战的人。第一次见面去密室逃脱吧：解谜、配合、关键时刻靠不靠谱，一场就看出来了。{ta}说，感情也是组队，队友要选对。"}},
+  {id:"bookish",icon:"📚",title:"旧书店的常客",
+   fits:function(c){return c.hobbies.indexOf("看书")>=0||c.personality==="文艺";},
+   origin:"{name}是巷口旧书店的常客，老板给{ta}留了个靠窗的座位。{ta}做{job}，业余时间全泡在书里，书签是一张过期的车票。{ta}说，书里什么都有，就是没有人陪{ta}说话。",
+   knot:"{ta}慢热，相亲时话不多，常被误会「高冷」「没意思」。其实{ta}只是需要时间：聊到第三次，{ta}能把读过的书讲成故事。{ta}怕的是，没人愿意等到第三次。",
+   wish:{kind:"topic",target:"dream",label:"聊理想未来",text:"{name}想找个能聊到一块儿去的人：聊理想、聊未来、聊最近读的书。{ta}说，灵魂对上频率，比什么都重要。第一次见面，就从「你最近在想什么」开始吧。"}},
+  {id:"sport",icon:"🏃",title:"晨跑俱乐部",
+   fits:function(c){return c.tags.indexOf("爱运动")>=0||c.hobbies.indexOf("健身")>=0||c.hobbies.indexOf("骑行")>=0||c.hobbies.indexOf("徒步")>=0;},
+   origin:"{name}每天六点起床，沿着河边跑五公里，风雨无阻。{ta}的运动手表记录了上千次打卡，唯独没有一次是两个人。{ta}说，跑步时想通了很多事，就差想通感情这一件。",
+   knot:"上一段里，对方周末只想躺着，{ta}想出门就被说「折腾」。两个人一个向外一个向内，日子越过越拧巴。{ta}说，不是对方不好，是节奏对不上，硬凑只会互相消耗。",
+   wish:{kind:"trait",field:"tags",value:"爱运动",label:"对方也爱运动",text:"{name}想找个能一起流汗的人：晨跑、骑行、爬山，累了在山顶分一瓶水。{ta}说，能陪{ta}跑完最后两公里的人，大概率也能陪{ta}走完下半生。"}},
+  {id:"shy",icon:"🌸",title:"慢热的春天",
+   fits:function(c){return c.tags.indexOf("社恐")>=0||c.personality==="温柔";},
+   origin:"{name}说话轻声细语，笑起来先低头。{ta}做{job}，把工作打理得井井有条，唯独在感情上像个新手：消息打了删、删了打，最后发出去一个表情包。",
+   knot:"{ta}相过几次亲，每次都被评价「太闷了」。{ta}回家对着镜子练习找话题，练到一半自己先笑了。{ta}说，{ta}不是没话说，是怕说错话——越在意，越小心。",
+   wish:{kind:"venue",target:"cafe",label:"去安静的咖啡馆慢慢聊",text:"{name}希望第一次见面安安静静的：咖啡馆的角落，一杯热饮，不用表演、不用抢话。{ta}说，慢热的人像春天，迟一点，但花开得认真。"}},
+  {id:"talker",icon:"🎤",title:"热闹背后的人",
+   fits:function(c){return c.tags.indexOf("话痨")>=0||c.personality==="活泼"||c.personality==="幽默";},
+   origin:"{name}是朋友圈里的气氛组组长，有{ta}在的饭局从不冷场。{ta}做{job}，见人自来熟，三分钟就能和陌生人聊成老朋友。只是散场回家，{ta}常常对着安静的屋子发一会儿呆。",
+   knot:"热闹背后，{ta}其实怕冷场怕得要命。上一段里对方越来越沉默，{ta}就越说越多，最后对方一句「你能不能安静一会儿」，让{ta}整夜没睡。{ta}说，{ta}的话多，是怕失去。",
+   wish:{kind:"venue",target:"escape",label:"去密室逃脱",text:"{name}想找个能接住{ta}话茬的人。密室逃脱最合适：有事做、有话聊、笑点不断。{ta}说，两个人能一起笑出声，日子就不会太难过。"}},
+  {id:"practical",icon:"🧮",title:"把日子过成账本",
+   fits:function(c){return c.personality==="务实";},
+   origin:"{name}做{job}，记账记了五年，每一笔都清清楚楚。{ta}的存款稳步增长，房子首付攒了一半。朋友说{ta}太算计，{ta}说：算计的是钱，不算计的是感情——可惜没人信。",
+   knot:"前任说{ta}「不懂浪漫」，纪念日只送实用的东西。{ta}没解释：那年{ta}默默替对方还了信用卡。{ta}说，{ta}的浪漫是兜底，只是这种浪漫，太安静了，没人看得见。",
+   wish:{kind:"venue",target:"corner",label:"去相亲角热热闹闹见一面",text:"{name}不讲究排场，相亲角见面就好：热热闹闹、明明白白，条件摆在台面上聊。{ta}说，日子是过出来的，不是演出来的，实在人找实在人。"}},
+  {id:"artist",icon:"🎨",title:"没卖出去的画",
+   fits:function(c){return ["设计师","摄影师","作家","花艺师"].indexOf(c.job)>=0||c.hobbies.indexOf("画画")>=0||c.hobbies.indexOf("摄影")>=0;},
+   origin:"{name}是{job}，家里堆满了没卖出去的作品。{ta}白天接活糊口，夜里做自己喜欢的东西，眼睛熬得通红也乐意。{ta}说，理想这东西，喂不饱肚子，但能喂饱灵魂。",
+   knot:"家里催{ta}「找份正经工作」，上一段也劝{ta}「别折腾了」。{ta}在理想和面包之间摇摆了好几年，最怕的不是穷，是变成自己不认识的人。这份坚持，{ta}希望有人懂。",
+   wish:{kind:"topic",target:"dream",label:"聊理想未来",text:"{name}想找个愿意听{ta}聊理想的人：不用多懂行，肯听、肯信就好。第一次见面聊聊各自的梦吧，{ta}说，能互相打气的人，才配一起走夜路。"}},
+  {id:"caregiver",icon:"🩺",title:"见过太多离别",
+   fits:function(c){return ["医生","护士","心理咨询师"].indexOf(c.job)>=0;},
+   origin:"{name}是{job}，见过太多生离死别。{ta}在病房里安慰过无数人，自己的心事却没处说。下班路上{ta}常买一束花，不是送人，是提醒自己：日子还要好好过。",
+   knot:"见惯了离别，{ta}反而更怕开始。{ta}总想：万一又散了呢？这种谨慎让{ta}错过了好几个人。{ta}说，{ta}不是不想爱，是太知道失去是什么滋味，所以每一步都走得小心翼翼。",
+   wish:{kind:"trait",field:"values",value:"顾家",label:"对方也顾家",text:"{name}想找个珍惜陪伴的人：不用轰轰烈烈，能一起吃晚饭、散步、把普通日子过热乎。{ta}说，见过太多来不及，才知道「在一起」三个字有多重。"}},
+  {id:"startup",icon:"💼",title:"第二次创业",
+   fits:function(c){return ["创业者","销售总监","自媒体博主"].indexOf(c.job)>=0;},
+   origin:"{name}是{job}，这是{ta}第二次创业。第一次赔光了积蓄，{ta}在出租屋里吃了一个月泡面，然后爬起来重来。如今项目有了起色，{ta}的头发也白了几根。",
+   knot:"低谷时，上一段离开了。{ta}不怪对方，只是从此学会了把脆弱藏起来，报喜不报忧。{ta}怕的是：下一次风浪来时，身边还是没有人陪{ta}一起扛。",
+   wish:{kind:"topic",target:"work",label:"聊工作生活",text:"{name}想找个能聊事业、也扛得住风浪的人。第一次见面聊聊各自的工作吧，{ta}说，能理解{ta}为什么拼的人，才配分享{ta}拼来的一切。"}},
+  {id:"latehome",icon:"🌆",title:"城市里的晚归人",generic:true,
+   fits:function(c){return true;},
+   origin:"{name}做{job}，常加班到末班地铁。{ta}熟悉这座城市深夜的样子：便利店的灯、代驾的吆喝、写字楼零星亮着的窗。{ta}说，晚归的人最懂孤单，也最珍惜有人等。",
+   knot:"上一段败给「忙」：消息隔天回，约会总改期，最后两个人客客气气地散了。{ta}说，最难过的不是吵架，是连吵架的时间都没有，感情就这么淡没了。",
+   wish:{kind:"venue",target:"cafe",label:"去安静的咖啡馆慢慢聊",text:"{name}想把节奏放慢一次：咖啡馆里坐一下午，手机调静音，好好认识一个人。{ta}说，忙了这么久，想为对的人，专门留出时间。"}},
+  {id:"postcard",icon:"🎒",title:"背包客的明信片",generic:true,
+   fits:function(c){return true;},
+   origin:"{name}有个抽屉，装满了从各地寄给自己的明信片，每张背面都写着同一句话：「下次带喜欢的人来。」{ta}做{job}，假期全用来在路上，朋友都说{ta}的心野，只有{ta}知道，心野的人更想有个归处。",
+   knot:"{ta}谈过一段异地恋，靠视频和机票维系，最后败给时差和疲惫。{ta}说，{ta}不是怕远，是怕两个人的生活渐渐没有交集，连分享都变得客套。",
+   wish:{kind:"venue",target:"park",label:"去公园野餐",text:"{name}想在公园的草地上，听对方讲讲去过的地方、想去的远方。{ta}说，下一张明信片，想写上两个人的名字。"}},
+  {id:"garden",icon:"🪴",title:"阳台上的小森林",generic:true,
+   fits:function(c){return true;},
+   origin:"{name}的阳台种满了花草，薄荷、绣球、还有一盆养了五年的多肉。{ta}做{job}，下班第一件事是浇水。邻居都说{ta}阳台是整栋楼最治愈的角落，{ta}笑着说：还差一个人，陪{ta}一起看花开。",
+   knot:"{ta}上一段谈得很平淡，平淡到分手时都像在说「明天见」。{ta}反思了很久：不是不爱，是两个人都不表达，感情像没浇水的花，慢慢就蔫了。{ta}说，这次{ta}想学着把喜欢说出口。",
+   wish:{kind:"venue",target:"corner",label:"去相亲角热热闹闹见一面",text:"{name}不怕热闹，相亲角见面正好：人来人往里聊聊天，看看眼缘。{ta}说，感情像养花，要见光、要说话、要天天浇水，这次{ta}会好好浇。"}}
+];
+
 /* ---------- 状态 ---------- */
 var S = null;            /* 游戏状态（存档） */
 var UI = { mode:"side", tab:"shop", selected:[], venue:"cafe", topic:"hobby", armedSkill:null, sortBy:"arrive" };
@@ -401,7 +534,7 @@ function genClient(gender, vip){
   while(taken[name] && guard++<30) name = pick(names);
   var hobbies = shuffle(HOBBIES).slice(0,2);
   var tags = shuffle(TAGS).slice(0,ri(1,2));
-  return {
+  var c = {
     id: uid("c"), name:name, gender:gender, portrait:pick(pool), vip:!!vip,
     age: ri(23,38), job:job.n, income:income,
     height: gender==="F" ? ri(155,172) : ri(168,188),
@@ -414,6 +547,8 @@ function genClient(gender, vip){
     revealed: {income:false,hobby:false,heightReq:false,dealbreaker:false,truth:false},
     memoryDim:null, wingman:false, buddyDone:false, teaDay:0, arriveDay: S?S.day:1
   };
+  c.story=assignStory(c);
+  return c;
 }
 function newGame(){
   S = {
@@ -422,14 +557,14 @@ function newGame(){
     goal:null, goalChoices:[], skillCd:{}, buffs:{talk:false,yuelaoDay:0},
     buddyDiscovered:false, catPets:0, log:[],
     fortune:null, streak:0, streakClaimed:[], combo:0, bestCombo:0,
-    letters:[], preview:null, carryArrivals:null, actedToday:false,
-    stats:{matches:0,fails:0,buddies:0,earned:0,chats:0}
+    letters:[], storyBook:[], preview:null, carryArrivals:null, actedToday:false,
+    stats:{matches:0,fails:0,buddies:0,earned:0,chats:0,stories:0}
   };
   for(var i=0;i<3;i++){ S.clients.push(genClient("F")); S.clients.push(genClient("M")); }
   S.goalChoices = shuffle(GOAL_POOL).slice(0,3).map(function(g){return g.id;});
   genPreview();
   maybeSpawnCommission(true);
-  addLog("小店开张啦！先抽今日运势签、选每日目标，再选两位客户安排介绍吧。");
+  addLog("小店开张啦！先抽运势签、选每日目标，再选两位客户介绍。点客户详情能听他们的小传——来历、心结、愿望，挖得越深，牵线越准。");
   save();
 }
 function save(){
@@ -512,6 +647,7 @@ function ensureRetention(){
   S.staff.forEach(function(st){ cleanId(st); st.name=clean(st.name); });
   S.letters.forEach(function(lt){ cleanId(lt); lt.icon=clean(lt.icon); lt.title=clean(lt.title); lt.body=clean(lt.body); });
   S.log.forEach(function(l){ l.text=clean(l.text); });
+  ensureStory();
   if(!S.preview||S.preview.forDay!==S.day+1||typeof S.preview.count!=="number") genPreview();
 }
 function pickFortune(id){
@@ -577,8 +713,19 @@ function pairInfo(a,b){
     reasons.push({good:false,text:m.name+"上次栽在「"+DIM_LABELS[m.memoryDim]+"」上，这次格外敏感（-4）"});
   }
   if(a.wingman||b.wingman) reasons.push({good:true,text:"有铁子助攻，底气十足（成功率 +10%）"});
-  if(hardBlock && hardBlock.who.revealed.dealbreaker)
-    reasons.push({good:false,text:"⚠️ 硬伤："+hardBlock.who.name+"的雷区——"+hardBlock.db.label});
+  [[a,b],[b,a]].forEach(function(pr){
+    var c=pr[0],o=pr[1];
+    if(wishKnown(c)&&storyArc(c).wish.kind==="trait"){
+      if(storyWishMet(c,o,null,null)) reasons.push({good:true,text:"📖 "+c.name+"的心愿正中："+storyArc(c).wish.label+"（成功率 +6%）"});
+      else reasons.push({good:false,text:"📖 "+c.name+"的心愿是「"+storyArc(c).wish.label+"」，对方还没对上"});
+    }
+  });
+  if(hardBlock && (hardBlock.who.revealed.dealbreaker||(hardBlock.who.story&&hardBlock.who.story.knotKnown))){
+    if(hardBlock.who.story&&hardBlock.who.story.dbSoftened)
+      reasons.push({good:false,text:"💭 "+hardBlock.who.name+"的心结已解开大半：雷区「"+hardBlock.db.label+"」不再一票否决，但仍是减分项"});
+    else
+      reasons.push({good:false,text:"⚠️ 硬伤："+hardBlock.who.name+"的雷区——"+hardBlock.db.label});
+  }
   var yiqi = sameSex ? clamp(Math.round(dims.personality*.4+dims.hobby*.35+dims.values*.25)+8,5,99) : 0;
   return {a:a,b:b,dims:dims,compat:compat,sameSex:sameSex,hardBlock:hardBlock,known:known,reasons:reasons,yiqi:yiqi,shared:sharedH};
 }
@@ -607,7 +754,8 @@ function successRate(p,venue,topic){
   if(activeFortune()==="red") rate+=8;
   if(p.a.wingman||p.b.wingman) rate+=10;
   if(p.a.memoryDim||p.b.memoryDim) rate-=4;
-  if(p.hardBlock) rate=Math.min(rate,6);
+  rate+=storyWishBonus(p,venue,topic);
+  if(p.hardBlock) rate=Math.min(rate,(p.hardBlock.who.story&&p.hardBlock.who.story.dbSoftened)?25:6);
   return clamp(Math.round(rate),3,97);
 }
 function matchFee(p){
@@ -628,6 +776,7 @@ function goalProgress(kind,amount){
   else if(kind==="chat"&&g.id==="chat3") g.progress+=amount;
   else if(kind==="rep"&&g.id==="rep5") g.progress+=amount;
   else if(kind==="buddy"&&g.id==="buddy1") g.progress+=amount;
+  else if(kind==="story"&&g.id==="story1") g.progress+=amount;
   var def=goalDef(g.id);
   if(def && g.progress>=def.target && !g.claimed){
     g.claimed=true; S.coins+=def.reward;
@@ -709,7 +858,10 @@ function chatClient(id){
   var c=clientById(id); if(!c) return;
   if(S.slots<=0){ toast("今天的接待时段用完啦，推进到明天吧"); return; }
   var key=nextHidden(c);
-  if(!key){ toast(c.name+"的底细已经全摸清了"); return; }
+  if(!key){
+    if(storyNextChapter(c)>=0){ chatStory(id); return; }
+    toast(c.name+"的底细和小传都全摸清了"); return;
+  }
   markActed();
   S.slots--; c.revealed[key]=true; c.trust=clamp(c.trust+5,0,100); S.stats.chats++;
   goalProgress("chat",1);
@@ -728,6 +880,415 @@ function teaClient(id){
   c.patience=clamp(c.patience+16,0,100); c.trust=clamp(c.trust+8,0,100);
   toast("🧋 请"+c.name+"喝了奶茶，耐心 +16、信任 +8");
   beep("good"); save(); render();
+}
+
+
+/* ---------- 人物故事：解锁 / 抉择 / 收集册 ---------- */
+function assignStory(c){
+  var specific=STORY_ARCS.filter(function(a){return !a.generic&&a.fits(c);});
+  var pool=specific.length?specific:STORY_ARCS.filter(function(a){return a.generic;});
+  var arc=pick(pool);
+  return {arc:arc.id,unlocked:[false,false,false],knotChoice:null,knotKnown:false,dbSoftened:false};
+}
+function storyArc(c){
+  if(!c.story) return null;
+  for(var i=0;i<STORY_ARCS.length;i++) if(STORY_ARCS[i].id===c.story.arc) return STORY_ARCS[i];
+  return null;
+}
+function fillStory(t,c){
+  return String(t)
+    .replace(/\{name\}/g,c.name).replace(/\{job\}/g,c.job)
+    .replace(/\{age\}/g,c.age).replace(/\{hobby\}/g,c.hobbies[0]||"")
+    .replace(/\{ta\}/g,c.gender==="F"?"她":"他");
+}
+function storyChapterText(c,idx){
+  var arc=storyArc(c); if(!arc) return "";
+  if(idx===0) return fillStory(arc.origin,c);
+  if(idx===1){
+    var t=fillStory(arc.knot,c);
+    if(c.dealbreaker&&DB_WHY[c.dealbreaker.tag]) t+=fillStory(DB_WHY[c.dealbreaker.tag],c);
+    return t;
+  }
+  return fillStory(arc.wish.text,c);
+}
+function storyProgress(c){
+  if(!c.story) return 0;
+  return c.story.unlocked.filter(function(x){return x;}).length;
+}
+function storyNextChapter(c){
+  if(!c.story) return -1;
+  for(var i=0;i<3;i++) if(!c.story.unlocked[i]) return i;
+  return -1;
+}
+function storyReady(c){
+  var idx=storyNextChapter(c);
+  return idx>=0&&c.trust>=STORY_GATES[idx];
+}
+function wishKnown(c){ return !!(c.story&&c.story.unlocked[2]); }
+function storyWishMet(c,partner,venue,topic){
+  var arc=storyArc(c); if(!arc) return false;
+  var w=arc.wish;
+  if(w.kind==="venue") return !!(venue&&venue.id===w.target);
+  if(w.kind==="topic") return topic===w.target;
+  if(w.kind==="trait"&&partner){
+    if(w.field==="values") return partner.values===w.value;
+    var arr=partner[w.field]||[];
+    return arr.indexOf(w.value)>=0;
+  }
+  return false;
+}
+function storyWishBonus(p,venue,topic){
+  var n=0;
+  if(storyWishMet(p.a,p.b,venue,topic)) n+=6;
+  if(storyWishMet(p.b,p.a,venue,topic)) n+=6;
+  return Math.min(n,12);
+}
+function archiveStory(c,ending){
+  var arc=storyArc(c); if(!arc) return null;
+  if(!Array.isArray(S.storyBook)) S.storyBook=[];
+  var entry=null;
+  S.storyBook.forEach(function(e){ if(e.clientId===c.id) entry=e; });
+  if(!entry){
+    entry={id:uid("sb"),clientId:c.id,name:c.name,portrait:c.portrait,arc:arc.id,
+      title:arc.title,icon:arc.icon,chapters:[null,null,null],day:S.day,ending:""};
+    S.storyBook.unshift(entry);
+    if(S.storyBook.length>80) S.storyBook.length=80;
+  }
+  for(var i=0;i<3;i++) if(c.story.unlocked[i]&&!entry.chapters[i]) entry.chapters[i]=storyChapterText(c,i);
+  if(ending) entry.ending=ending;
+  return entry;
+}
+function unlockChapter(c,idx,ending){
+  if(!c.story||c.story.unlocked[idx]) return false;
+  c.story.unlocked[idx]=true;
+  archiveStory(c,ending);
+  return true;
+}
+function chatStory(id){
+  var c=clientById(id); if(!c||!c.story) return;
+  var idx=storyNextChapter(c);
+  if(idx<0){ toast(c.name+"的小传已经读完啦，去档案页故事册重温吧"); return; }
+  if(S.slots<=0){ toast("今天的接待时段用完啦，推进到明天吧"); return; }
+  if(c.trust<STORY_GATES[idx]){
+    toast("📖 "+c.name+"还没准备好讲第"+(idx+1)+"章「"+STORY_CHAPTERS[idx]+"」（需信任 ≥"+STORY_GATES[idx]+"，当前 "+c.trust+"）");
+    return;
+  }
+  markActed();
+  S.slots--; c.trust=clamp(c.trust+6,0,100); c.patience=clamp(c.patience+4,0,100);
+  S.stats.chats++; S.stats.stories=(S.stats.stories||0)+1;
+  goalProgress("chat",1); goalProgress("story",1);
+  unlockChapter(c,idx);
+  var arc=storyArc(c);
+  addLog("📖 听"+c.name+"讲了小传第"+(idx+1)+"章「"+STORY_CHAPTERS[idx]+"」——《"+arc.title+"》。");
+  beep("good"); save(); render();
+  var buttons=[];
+  if(idx===1){
+    buttons.push({label:"💭 听完心结，红娘该怎么做？",primary:true,fn:function(){
+      setTimeout(function(){ knotChoiceModal(c.id); },60);
+    }});
+    buttons.push({label:"先记在心里，改天再说"});
+  }else{
+    buttons.push({label:"🔍 回到"+c.name+"的详情",fn:function(){
+      setTimeout(function(){ showClientDetail(c.id); },60);
+    }});
+    buttons.push({label:"记下了",primary:true});
+  }
+  showModal({
+    icon:arc.icon, portraits:[c.portrait],
+    title:"《"+arc.title+"》· 第"+(idx+1)+"章「"+STORY_CHAPTERS[idx]+"」",
+    body:"<p class='story-text'>"+esc(storyChapterText(c,idx))+"</p>"
+      +(idx===2?"<p class='muted'>愿望已记下：<b>"+esc(arc.wish.label)+"</b>，配对时对上心愿，成功率 +6%。</p>":"")
+      +"<p class='muted'>信任 +6 · 耐心 +4 · 剩余时段 "+S.slots+" · 小传进度 "+storyProgress(c)+"/3</p>",
+    buttons:buttons
+  });
+}
+function knotChoiceModal(id){
+  var c=clientById(id); if(!c||!c.story) return;
+  var arc=storyArc(c);
+  var hasDb=!!c.dealbreaker;
+  showModal({
+    icon:"💭", portraits:[c.portrait],
+    title:c.name+"的心结，红娘怎么接？",
+    body:"<p class='story-text'>"+esc(storyChapterText(c,1))+"</p>"
+      +"<p class='muted'>这一抉择会影响"+c.name+"往后的配对"+(hasDb?"（雷区："+esc(c.dealbreaker.label)+"）":"")+"。</p>",
+    buttons:[
+      {label:"🍵 陪"+(c.gender==="F"?"她":"他")+"把话说开（1 时段）",
+       sub:hasDb?"信任 +12、耐心 +8，心结解开大半，雷区不再一票否决":"信任 +12、耐心 +10，心结解开大半",
+       fn:function(){
+         if(S.slots<=0){ toast("今天没时段了，明天在详情里继续聊心结"); return false; }
+         markActed(); S.slots--;
+         c.story.knotChoice="talk"; c.story.dbSoftened=true; c.story.knotKnown=true;
+         c.trust=clamp(c.trust+12,0,100); c.patience=clamp(c.patience+8,0,100); c.memoryDim=null;
+         if(hasDb) c.revealed.dealbreaker=true;
+         addLog("🍵 陪"+c.name+"把心结说开了，"+(hasDb?"雷区不再一票否决。":"人也松快了许多。"));
+         toast("🍵 "+c.name+"长舒一口气：谢谢你听我说完");
+         beep("good"); save(); render();
+       }},
+      {label:"📝 记在心里，配对时避开",
+       sub:"信任 +4；红娘已知心结，配对台会提前预警雷区",
+       fn:function(){
+         c.story.knotChoice="remember"; c.story.knotKnown=true;
+         c.trust=clamp(c.trust+4,0,100);
+         if(hasDb) c.revealed.dealbreaker=true;
+         addLog("📝 记下了"+c.name+"的心结，配对时绕着雷区走。");
+         toast("📝 已记下"+c.name+"的心结，配对台会预警");
+         beep("click"); save(); render();
+       }},
+      {label:hasDb?"🌱 劝"+(c.gender==="F"?"她":"他")+"放下这条标准试试":"🌱 鼓励"+(c.gender==="F"?"她":"他")+"主动一点",
+       sub:hasDb?"六成想通、雷区解除；四成被怼回来，信任受损":"六成被打动、信任大涨；四成觉得你站着说话不腰疼",
+       fn:function(){
+         if(Math.random()<0.6){
+           c.story.knotChoice="letgo"; c.story.knotKnown=true;
+           if(hasDb){ c.dealbreaker=null; c.revealed.dealbreaker=true; }
+           c.trust=clamp(c.trust+6,0,100); c.patience=clamp(c.patience+6,0,100);
+           addLog("🌱 "+c.name+"想通了，"+(hasDb?"放下了那条雷区标准。":"决定主动一点。"));
+           toast("🌱 "+c.name+"笑了：你说得对，我试试");
+           beep("good");
+         }else{
+           c.story.knotChoice="letgo"; c.story.knotKnown=true;
+           c.trust=clamp(c.trust-8,0,100); c.patience=clamp(c.patience-10,0,100);
+           addLog("🌧️ 劝"+c.name+"放下心结没劝动，反而把人惹毛了。");
+           toast("🌧️ "+c.name+"别过脸：你不懂我");
+           beep("bad");
+         }
+         save(); render();
+       }}
+    ]
+  });
+}
+function storyBookStats(){
+  var book=S.storyBook||[];
+  var chapters=0;
+  book.forEach(function(e){ chapters+=e.chapters.filter(function(x){return x;}).length; });
+  return {entries:book.length,chapters:chapters};
+}
+function readStoryBook(entryId){
+  var entry=null;
+  (S.storyBook||[]).forEach(function(e){ if(e.id===entryId) entry=e; });
+  if(!entry) return;
+  var body=entry.chapters.map(function(t,i){
+    return "<p class='story-chap'><b>第"+(i+1)+"章 · "+STORY_CHAPTERS[i]+"</b></p>"
+      +(t?"<p class='story-text'>"+esc(t)+"</p>"
+         :"<p class='muted'>🔒 这一章还没听"+esc(entry.name)+"讲过"+(i===2?"（撮合成功或信任 ≥80 后聊天解锁）":"（信任 ≥"+STORY_GATES[i]+" 后聊天解锁）")+"</p>");
+  }).join("");
+  if(entry.ending) body+="<p class='story-ending'>✦ "+esc(entry.ending)+"</p>";
+  showModal({
+    icon:entry.icon, portraits:[entry.portrait],
+    title:"《"+entry.title+"》· "+entry.name,
+    body:body+"<p class='muted'>第 "+entry.day+" 天开始收集 · 已读 "+entry.chapters.filter(function(x){return x;}).length+"/3 章</p>",
+    buttons:[{label:"合上故事册",primary:true}]
+  });
+}
+function ensureStory(){
+  if(!Array.isArray(S.storyBook)) S.storyBook=[];
+  if(typeof S.stats.stories!=="number") S.stats.stories=0;
+  var clean=function(v){ return typeof v==="string"?v.replace(/[<>\"']/g,""):v; };
+  S.clients.forEach(function(c){
+    if(!c.story||typeof c.story!=="object"||!storyArc(c)){
+      var keep=c.story&&typeof c.story==="object"?c.story:{};
+      c.story=assignStory(c);
+      if(Array.isArray(keep.unlocked)) c.story.unlocked=[!!keep.unlocked[0],!!keep.unlocked[1],!!keep.unlocked[2]];
+      c.story.knotChoice=keep.knotChoice||null;
+      c.story.knotKnown=!!keep.knotKnown;
+      c.story.dbSoftened=!!keep.dbSoftened;
+    }
+    if(!Array.isArray(c.story.unlocked)) c.story.unlocked=[false,false,false];
+  });
+  S.storyBook=S.storyBook.filter(function(e){ return e&&typeof e==="object"; });
+  S.storyBook.forEach(function(e){
+    if(!e.id||!/^[A-Za-z0-9_-]+$/.test(e.id)) e.id=uid("sb");
+    e.name=clean(e.name); e.title=clean(e.title); e.icon=clean(e.icon); e.ending=clean(e.ending||"");
+    if(!PORTRAITS[e.portrait]) e.portrait="f01";
+    if(!Array.isArray(e.chapters)) e.chapters=[null,null,null];
+    e.chapters=[0,1,2].map(function(i){ return typeof e.chapters[i]==="string"?clean(e.chapters[i]):null; });
+  });
+  S.couples.forEach(function(cp){
+    if(!Array.isArray(cp.storyIds)) cp.storyIds=null;
+    if(!cp.storyTexts||typeof cp.storyTexts!=="object") cp.storyTexts=null;
+  });
+}
+
+
+/* ---------- 情侣回访：故事抉择 ---------- */
+function fillMissingChapter(cp){
+  if(!cp.storyIds||!cp.storyTexts) return 0;
+  var filled=0;
+  [["a",0],["b",1]].forEach(function(pair){
+    var texts=cp.storyTexts[pair[0]]||[];
+    (S.storyBook||[]).forEach(function(e){
+      if(e.clientId!==cp.storyIds[pair[1]]) return;
+      for(var i=0;i<3;i++){
+        if(!e.chapters[i]&&texts[i]){ e.chapters[i]=texts[i]; filled++; break; }
+      }
+    });
+  });
+  return filled;
+}
+function setCoupleEnding(cp,ending){
+  if(!cp.storyIds) return;
+  (S.storyBook||[]).forEach(function(e){
+    var i=cp.storyIds.indexOf(e.clientId);
+    if(i>=0) e.ending=ending.replace(/\{other\}/g,i===0?cp.bName:cp.aName);
+  });
+}
+function finishCoupleFollowup(cp,idx,icon,title,body,ending){
+  cp.followups[idx].done=true;
+  var filled=fillMissingChapter(cp);
+  if(ending) setCoupleEnding(cp,ending);
+  if(filled) body+="<br><span class='muted'>📖 回访时他们又补讲了没说完的故事，故事册补齐 "+filled+" 章。</span>";
+  addLetter(icon,title,body.replace(/<[^>]+>/g,""));
+  addLog(title+"："+cp.aName+" ❤ "+cp.bName+"。已收藏到感谢信 💌");
+  beep("good"); save(); render();
+  showModal({icon:icon,title:title,portraits:[cp.aPortrait,cp.bPortrait],
+    body:body+"<br><span class='muted'>这封回访信已收藏到档案页「感谢信」。</span>",
+    buttons:[{label:"收下祝福",primary:true}]});
+}
+function coupleStoryChoice(cp,idx){
+  var happyChance=clamp(0.45+cp.compat/200+cp.bond/300,0.3,0.95);
+  var happy=Math.random()<happyChance;
+  var names=cp.aName+"和"+cp.bName;
+  if(idx===1&&happy){
+    showModal({icon:"🧧",title:"半年回访 · 见家长",portraits:[cp.aPortrait,cp.bPortrait],
+      body:names+"牵着手回店里报喜：见过家长了，一切顺利。"
+        +(cp.wishMet?"他们还念叨，当初那场约会正中心愿，是个好兆头。":"")
+        +"<br><span class='muted'>红娘打算怎么表示？</span>",
+      buttons:[
+        {label:"🎁 送上贺礼（100 金币）",sub:"羁绊 +12、口碑 +3，他们回个大红包",fn:function(){
+          if(S.coins<100){toast("金币不够");return false;}
+          var r=ri(180,260); S.coins+=r-100; cp.bond=clamp(cp.bond+12,0,100); S.rep=clamp(S.rep+3,0,100);
+          finishCoupleFollowup(cp,idx,"🧧","半年回访 · 见家长",
+            names+"见了家长，红娘送上贺礼，他们回了个大红包 +"+r+" 金币。羁绊 +12，口碑 +3。");
+        }},
+        {label:"🍽️ 帮忙操办见家长宴（200 金币）",sub:"羁绊 +20、口碑 +5，红包更厚",fn:function(){
+          if(S.coins<200){toast("金币不够");return false;}
+          var r=ri(260,360); S.coins+=r-200; cp.bond=clamp(cp.bond+20,0,100); S.rep=clamp(S.rep+5,0,100);
+          finishCoupleFollowup(cp,idx,"🍽️","半年回访 · 见家长宴",
+            "红娘亲自操办了"+names+"的见家长宴，两家人聊得投机。红包 +"+r+" 金币，羁绊 +20，口碑 +5。");
+        }},
+        {label:"😊 笑着祝福就好",sub:"羁绊 +6，收个小红包",fn:function(){
+          var r=ri(120,180); S.coins+=r; cp.bond=clamp(cp.bond+6,0,100);
+          finishCoupleFollowup(cp,idx,"🧧","半年回访 · 见家长",
+            names+"见了家长，包了个红包：+"+r+" 金币。羁绊 +6。");
+        }}
+      ]});
+    return;
+  }
+  if(idx===1&&!happy){
+    showModal({icon:"💢",title:"半年回访 · 危机",portraits:[cp.aPortrait,cp.bPortrait],
+      body:names+"闹了场大矛盾，冷战三天了。"+cp.aName+"半夜给店里发消息：「红娘，我们是不是不合适？」"
+        +"<br><span class='muted'>再不管，羁绊要散。红娘怎么救？</span>",
+      buttons:[
+        {label:"🌹 安排重温初见的场子（120 金币）",sub:"羁绊 +18，想起心动那天",fn:function(){
+          if(S.coins<120){toast("金币不够");return false;}
+          S.coins-=120; cp.bond=clamp(cp.bond+18,0,100);
+          finishCoupleFollowup(cp,idx,"🌹","半年回访 · 重温初见",
+            "红娘安排"+names+"重回初见的地方，聊到打烊，牵着手走了。羁绊 +18。");
+        }},
+        {label:"🍵 上门调解（60 金币）",sub:"羁绊 +10、口碑 +2",fn:function(){
+          if(S.coins<60){toast("金币不够");return false;}
+          S.coins-=60; cp.bond=clamp(cp.bond+10,0,100); S.rep=clamp(S.rep+2,0,100);
+          finishCoupleFollowup(cp,idx,"🍵","半年回访 · 上门调解",
+            "红娘带着茶上门，把话说开了。"+names+"和好，羁绊 +10，口碑 +2。");
+        }},
+        {label:"🤲 让他们自己谈",sub:"过半自己和好；谈不拢羁绊大跌",fn:function(){
+          if(Math.random()<0.55){
+            cp.bond=clamp(cp.bond+8,0,100); S.rep=clamp(S.rep+2,0,100);
+            finishCoupleFollowup(cp,idx,"🤲","半年回访 · 自己和好",
+              names+"自己谈开了，还夸红娘懂分寸。羁绊 +8，口碑 +2。");
+          }else{
+            cp.bond=clamp(cp.bond-20,0,100);
+            finishCoupleFollowup(cp,idx,"💢","半年回访 · 冷战升级",
+              names+"越谈越僵，羁绊 -20。再不管，可能要散。");
+          }
+        }}
+      ]});
+    return;
+  }
+  if(idx===2&&happy&&cp.bond>=45){
+    confetti();
+    showModal({icon:"💍",title:"一年回访 · 结婚啦",portraits:[cp.aPortrait,cp.bPortrait],
+      body:names+"领证了！婚礼请柬送到了店里，点名请红娘坐主桌。"
+        +(cp.wishMet?"请柬上写着：「愿望成真，谢谢红娘。」":"")
+        +"<br><span class='muted'>这份喜气，红娘怎么接？</span>",
+      buttons:[
+        {label:"🥂 参加婚礼随礼（200 金币）",sub:"口碑 +10，新人回个大红包",fn:function(){
+          if(S.coins<200){toast("金币不够");return false;}
+          var r=ri(520,720); S.coins+=r-200; S.rep=clamp(S.rep+10,0,100);
+          finishCoupleFollowup(cp,idx,"💍","一年回访 · 结婚啦",
+            names+"结婚啦，红娘坐了主桌，婚礼上点名感谢。红包 +"+r+" 金币，口碑 +10。",
+            "与{other}修成正果，婚礼上点名感谢红娘");
+        }},
+        {label:"🚩 送「月老再世」牌匾（80 金币）",sub:"口碑 +8，红包厚实",fn:function(){
+          if(S.coins<80){toast("金币不够");return false;}
+          var r=ri(380,520); S.coins+=r-80; S.rep=clamp(S.rep+8,0,100);
+          finishCoupleFollowup(cp,idx,"💍","一年回访 · 结婚啦",
+            names+"领证结婚，红娘送上牌匾。红包 +"+r+" 金币，口碑 +8。",
+            "与{other}修成正果，牌匾挂上了新家");
+        }},
+        {label:"💌 远程祝福",sub:"口碑 +5，收红包",fn:function(){
+          var r=ri(320,440); S.coins+=r; S.rep=clamp(S.rep+5,0,100);
+          finishCoupleFollowup(cp,idx,"💍","一年回访 · 结婚啦",
+            names+"领证结婚，寄来喜糖和红包 +"+r+" 金币，口碑 +5。",
+            "与{other}修成正果，喜糖寄到了店里");
+        }}
+      ]});
+    return;
+  }
+  if(idx===2&&happy){
+    showModal({icon:"👶",title:"一年回访 · 细水长流",portraits:[cp.aPortrait,cp.bPortrait],
+      body:names+"感情稳定，计划着下一步。"+cp.bName+"说：「不急，日子慢慢过。」"
+        +"<br><span class='muted'>红娘要不要推一把？</span>",
+      buttons:[
+        {label:"🎁 送周年礼（80 金币）",sub:"羁绊 +12、口碑 +4",fn:function(){
+          if(S.coins<80){toast("金币不够");return false;}
+          S.coins+=70; cp.bond=clamp(cp.bond+12,0,100); S.rep=clamp(S.rep+4,0,100);
+          finishCoupleFollowup(cp,idx,"👶","一年回访 · 细水长流",
+            names+"感情稳定，红娘的周年礼让他们红了脸。红包 +150 金币，羁绊 +12，口碑 +4。",
+            "与{other}细水长流，计划着下一步");
+        }},
+        {label:"😊 祝福就好",sub:"口碑 +3，收红包",fn:function(){
+          S.coins+=120; S.rep=clamp(S.rep+3,0,100);
+          finishCoupleFollowup(cp,idx,"👶","一年回访 · 细水长流",
+            names+"感情稳定，红包 +120 金币，口碑 +3。",
+            "与{other}细水长流，计划着下一步");
+        }}
+      ]});
+    return;
+  }
+  /* idx===2 && !happy：分开抉择 */
+  showModal({icon:"🌧️",title:"一年回访 · 故事散场？",portraits:[cp.aPortrait,cp.bPortrait],
+    body:names+"最终还是走到了分开这一步。"+cp.aName+"来店里坐了很久，说：「红娘，我们尽力了。」"
+      +"<br><span class='muted'>介绍费退多少，话怎么说，都在红娘一念之间。</span>",
+    buttons:[
+      {label:"🫂 全额退费，好聚好散",sub:"退还较多介绍费，口碑只小跌",fn:function(){
+        var refund=Math.min(Math.max(S.coins,0),ri(150,220));
+        S.coins-=refund; S.rep=clamp(S.rep-2,0,100); cp.broken=true;
+        finishCoupleFollowup(cp,idx,"🌧️","一年回访 · 好聚好散",
+          names+"分开了，红娘全额退还介绍费 "+refund+" 金币，陪他们把话说完。口碑 -2。",
+          "与{other}好聚好散，故事散场，体面收尾");
+      }},
+      {label:"🧾 按规矩退一半",sub:"退费较少，口碑跌得多些",fn:function(){
+        var refund=Math.min(Math.max(S.coins,0),ri(80,130));
+        S.coins-=refund; S.rep=clamp(S.rep-5,0,100); cp.broken=true;
+        finishCoupleFollowup(cp,idx,"💔","一年回访 · 分开了",
+          names+"最终还是分开了，退还部分介绍费 "+refund+" 金币，口碑 -5。",
+          "与{other}分开了，故事散场");
+      }},
+      {label:"🧵 最后劝和一次",sub:"四成悬崖勒马；六成还是散，口碑小跌",fn:function(){
+        if(Math.random()<0.4){
+          cp.bond=clamp(cp.bond+15,0,100); S.rep=clamp(S.rep+2,0,100);
+          finishCoupleFollowup(cp,idx,"🧵","一年回访 · 悬崖勒马",
+            "红娘把"+names+"约到店里长谈一夜，两个人哭着和好了。羁绊 +15，口碑 +2。",
+            "与{other}悬崖勒马，故事续上了新章");
+        }else{
+          var refund=Math.min(Math.max(S.coins,0),ri(100,160));
+          S.coins-=refund; S.rep=clamp(S.rep-4,0,100); cp.broken=true;
+          finishCoupleFollowup(cp,idx,"💔","一年回访 · 劝和未果",
+            names+"还是分开了，退还介绍费 "+refund+" 金币，口碑 -4。",
+            "与{other}分开了，劝和未果，故事散场");
+        }
+      }}
+    ]});
 }
 
 /* ---------- 红娘技能 ---------- */
@@ -758,10 +1319,11 @@ function applyEye(id){
   var sk=SKILLS[0];
   S.slots--; S.skillCd.eye=S.day+sk.cd; UI.armedSkill=null;
   REVEAL_ORDER.forEach(function(k){c.revealed[k]=true;});
+  unlockChapter(c,0);
   c.trust=clamp(c.trust+3,0,100);
   beep("good"); save(); render();
   showClientDetail(id);
-  toast("👁️ 火眼金睛看穿了"+c.name+"的全部底细");
+  toast("👁️ 火眼金睛看穿了"+c.name+"的底细与来历章");
 }
 
 /* ---------- 介绍 / 结拜 ---------- */
@@ -789,13 +1351,19 @@ function doMatch(){
     var repGain=p.compat>=80?6:p.compat>=65?4:2;
     S.rep=clamp(S.rep+repGain,0,100);
     goalProgress("match",1); goalProgress("earn",fee+comboBonus); goalProgress("rep",repGain);
+    var wishBonus=storyWishBonus(p,venue,UI.topic);
     S.couples.unshift({
       id:uid("cp"), aName:a.name,bName:b.name,aPortrait:a.portrait,bPortrait:b.portrait,
       compat:p.compat, bond:clamp(p.compat-10,30,95), sinceDay:S.day,
       followups:FOLLOWUPS.map(function(f){return {days:f.days,label:f.label,done:false};}),
-      broken:false, quarrelDay:0
+      broken:false, quarrelDay:0,
+      storyIds:[a.id,b.id], wishMet:wishBonus>0, venueName:venue.name,
+      storyTexts:{a:[0,1,2].map(function(i){return storyChapterText(a,i);}),
+                  b:[0,1,2].map(function(i){return storyChapterText(b,i);})}
     });
-    addLetter("💌",a.name+" ❤ "+b.name+" 的感谢信",pick(LETTER_TEMPLATES));
+    unlockChapter(a,2); archiveStory(a,"与"+b.name+"牵手成功，故事翻开新章");
+    unlockChapter(b,2); archiveStory(b,"与"+a.name+"牵手成功，故事翻开新章");
+    addLetter("💌",a.name+" ❤ "+b.name+" 的感谢信",pick(LETTER_TEMPLATES)+"（"+a.name+"的心愿："+storyArc(a).wish.label+"；"+b.name+"的心愿："+storyArc(b).wish.label+"——都记在故事册里了。）");
     settleCommissions([a.id,b.id],p.compat);
     S.clients=S.clients.filter(function(c){return c.id!==a.id&&c.id!==b.id;});
     UI.selected=[];
@@ -804,7 +1372,9 @@ function doMatch(){
     save(); render();
     showModal({
       icon:"💘", title:"牵线成功！", portraits:[a.portrait,b.portrait],
-      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 在"+venue.name+"聊得火热，当场互加了联系方式！<br>契合度 <b>"+p.compat+"</b> · 介绍费 <b>+"+fee+" 金币</b> · 口碑 +"+repGain+(comboBonus?"<br>⚡ <b>连击 ×"+S.combo+"</b>，连击奖励 <b>+"+comboBonus+" 金币</b>（封顶 +100，失败中断）":"")+"<br><span class='muted'>已记入情侣相册，感谢信已收藏；满月/半年/一年记得回访领红包。</span>",
+      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 在"+venue.name+"聊得火热，当场互加了联系方式！<br>契合度 <b>"+p.compat+"</b> · 介绍费 <b>+"+fee+" 金币</b> · 口碑 +"+repGain+(comboBonus?"<br>⚡ <b>连击 ×"+S.combo+"</b>，连击奖励 <b>+"+comboBonus+" 金币</b>（封顶 +100，失败中断）":"")+"<br>📖 <b>愿望章已解锁入册</b>：《"+esc(storyArc(a).title)+"》"+esc(storyArc(a).wish.label)+"；《"+esc(storyArc(b).title)+"》"+esc(storyArc(b).wish.label)
+      +(wishBonus?"<br>✨ 这场约会正中心愿，成功率含故事加成 +"+wishBonus+"%":"")
+      +"<br><span class='muted'>已记入情侣相册与故事册；满月/半年/一年回访，还能补讲没说完的章节。</span>",
       buttons:[{label:"太好了，继续营业",primary:true}]
     });
   } else {
@@ -868,6 +1438,7 @@ function doBuddy(p,venue){
       label:label, yiqi:p.yiqi, sinceDay:S.day,
       followups:FOLLOWUPS.map(function(f){return {days:f.days,label:f.label,done:false};})
     });
+    unlockChapter(a,0); unlockChapter(b,0);
     UI.selected=[];
     addLetter("🍻",a.name+" 🍻 "+b.name+" 的结拜帖","义结金兰！以后店里有事招呼一声，介绍对象也先紧着我们店。");
     addLog("🍻 "+a.name+" 与 "+b.name+" 义气契合 "+p.yiqi+"，结拜为"+label+"！茶水费 +"+fee+"。");
@@ -875,7 +1446,7 @@ function doBuddy(p,venue){
     save(); render();
     showModal({
       icon:"🍻", title:"义结金兰！", portraits:[a.portrait,b.portrait],
-      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 一见如故，当场结拜为<b>"+label+"</b>！<br>义气契合度 <b>"+p.yiqi+"</b> · 茶水费 +"+fee+" 金币<br><span class='muted'>两人还留在店里找对象，下次介绍有铁子助攻（成功率 +10%）。</span>",
+      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 一见如故，当场结拜为<b>"+label+"</b>！<br>义气契合度 <b>"+p.yiqi+"</b> · 茶水费 +"+fee+" 金币<br><span class='muted'>两人还留在店里找对象，下次介绍有铁子助攻（成功率 +10%）。结拜时互讲了来历，小传第一章已入故事册。</span>",
       buttons:[{label:"江湖儿女，继续营业",primary:true}]
     });
   } else {
@@ -905,6 +1476,7 @@ function claimFollowup(kind,cpId,idx){
   var cp=null; list.forEach(function(c){if(c.id===cpId)cp=c;});
   if(!cp) return;
   var f=cp.followups[idx]; if(!f||f.done) return;
+  if(kind!=="buddy"&&idx>=1){ coupleStoryChoice(cp,idx); return; }
   f.done=true;
   var title,body,icon="🎁";
   if(kind==="buddy"){
@@ -945,6 +1517,11 @@ function claimFollowup(kind,cpId,idx){
       else { var refund=Math.min(Math.max(S.coins,0),ri(100,200)); S.coins-=refund; S.rep=clamp(S.rep-5,0,100); cp.broken=true; icon="💔"; title="一年回访 · 分开了"; body=cp.aName+"和"+cp.bName+"最终还是分开了，退还部分介绍费 "+refund+" 金币，口碑 -5。"; }
     }
   }
+  if(kind!=="buddy"){
+    var filled0=fillMissingChapter(cp);
+    if(filled0) body+=" 📖 故事册补齐 "+filled0+" 章。";
+    if(cp.wishMet&&idx===0) body+=" 他们说，当初的心愿成真了。";
+  }
   addLetter(icon,title,body);
   addLog(title+"："+cp.aName+" ❤ "+cp.bName+"。已收藏到感谢信 💌");
   beep("good"); save(); render();
@@ -959,10 +1536,11 @@ function claimAllFollowups(){
     var cp=d.cp, f=d.f; f.done=true; names.push(cp.aName+"❤"+cp.bName+"（"+f.label+"）");
     if(d.kind==="buddy"){ S.coins+=d.idx===2?260:d.idx===1?140:90; if(d.idx===2)S.rep=clamp(S.rep+6,0,100); }
     else{
+      fillMissingChapter(cp);
       var happy=Math.random()<clamp(0.45+cp.compat/200+cp.bond/300,0.3,0.95);
       if(d.idx===0){ if(happy){S.rep=clamp(S.rep+3,0,100);S.coins+=50;} else cp.bond=clamp(cp.bond-15,0,100); }
       if(d.idx===1){ if(happy)S.coins+=170; else cp.bond=clamp(cp.bond-20,0,100); }
-      if(d.idx===2){ if(happy){S.coins+=450;S.rep=clamp(S.rep+8,0,100);} else {S.coins-=Math.min(Math.max(S.coins,0),150);S.rep=clamp(S.rep-5,0,100);cp.broken=true;} }
+      if(d.idx===2){ if(happy){S.coins+=450;S.rep=clamp(S.rep+8,0,100);setCoupleEnding(cp,"与{other}修成正果");} else {S.coins-=Math.min(Math.max(S.coins,0),150);S.rep=clamp(S.rep-5,0,100);cp.broken=true;setCoupleEnding(cp,"与{other}分开了，故事散场");} }
     }
   });
   addLetter("🎁","回访信 ×"+due.length,names.join("、")+"——大家的近况都记在这里啦。");
@@ -1107,7 +1685,11 @@ function advanceDay(silent){
   S.clients=S.clients.filter(function(c){
     if(c.patience<=0){ left.push(c); return false; } return true;
   });
-  left.forEach(function(c){ S.rep=clamp(S.rep-1,0,100); notes.push(c.name+"等太久离开了，口碑 -1"); });
+  left.forEach(function(c){
+    S.rep=clamp(S.rep-1,0,100);
+    if(storyProgress(c)>0) archiveStory(c,"等太久，离开了小店，故事没讲完");
+    notes.push(c.name+(storyProgress(c)>=2?"带着没讲完的故事离开了":"等太久离开了")+"，口碑 -1");
+  });
   UI.selected=UI.selected.filter(function(id){return !!clientById(id);});
   /* 新客入店 */
   var cap=levelInfo().cap;
@@ -1241,6 +1823,7 @@ function todoCount(){
   n+=S.commissions.filter(function(c){return c.status==="offer";}).length;
   if(!S.goal&&S.goalChoices.length) n++;
   if(!activeFortune()) n++;
+  if(S.clients.some(function(c){return storyReady(c);})) n++;
   return n;
 }
 function headerHTML(){
@@ -1323,6 +1906,8 @@ function todoHTML(){
   var offers=S.commissions.filter(function(c){return c.status==="offer";});
   if(offers.length) items.push('<button data-jump="manage">📜 '+offers.length+" 个新委托待处理</button>");
   if(!activeFortune()) items.push('<button data-jump="shop">🧧 今日运势签还没抽</button>');
+  var storyReadyClients=S.clients.filter(function(c){return storyReady(c);});
+  if(storyReadyClients.length) items.push('<button data-jump="shop">📖 '+esc(storyReadyClients[0].name)+'的故事可以听了'+(storyReadyClients.length>1?"（等 "+storyReadyClients.length+" 位）":"")+'</button>');
   if(S.level<5&&S.coins>=LEVELS[S.level].cost) items.push('<button data-jump="manage">🏮 金币够升级「'+LEVELS[S.level].name+"」了</button>");
   if(!items.length) return "";
   return '<div id="todo" class="show"><b>待办：</b>'+items.join('<span class="muted">·</span>')+"</div>";
@@ -1369,6 +1954,8 @@ function clientCardHTML(c){
     +(c.vip?'<span class="tag gold">VIP</span>':"")
     +' <span class="tag '+(c.gender==="F"?"hot":"")+'">'+(c.gender==="F"?"♀ 女":"♂ 男")+"</span>"
     +(c.wingman?' <span class="tag sage">铁子助攻</span>':"")
+    +(storyProgress(c)>0?' <span class="tag gold">📖 小传 '+storyProgress(c)+'/3</span>'
+      :(storyReady(c)?' <span class="tag gold">📖 有故事可听</span>':""))
     +'<span class="meta" style="display:block">'+c.age+"岁 · "+esc(c.job)+" · "+c.height+"cm · "+c.personality+" · "+c.values+"<br>"
     +"爱好："+esc(c.hobbies[0])+(c.revealed.hobby?"、"+esc(c.hobbies[1]):"、？？？")
     +" · 收入："+(c.revealed.income?c.income+"k/月":"？？？")
@@ -1407,6 +1994,7 @@ function pairPanelHTML(){
   var compatShow=p.known?String(p.compat):(Math.max(5,p.compat-8)+"~"+Math.min(99,p.compat+8));
   var rate=successRate(p,venue,UI.topic);
   var fee=matchFee(p);
+  var wishBonus=storyWishBonus(p,venue,UI.topic);
   var dimsHTML=Object.keys(DIM_LABELS).map(function(k){
     var v=p.dims[k];
     var unknown=(k==="income"&&!(a.revealed.income&&b.revealed.income))||(k==="hobby"&&!(a.revealed.hobby&&b.revealed.hobby));
@@ -1424,7 +2012,9 @@ function pairPanelHTML(){
     +TOPICS.map(function(t){
         var bonus=topicBonus(t.id,p);
         var hint=bonus>=6?'<span class="hint" style="color:var(--sage)">● 合适</span>':bonus<0?'<span class="hint" style="color:var(--accent)">● 冷场</span>':'<span class="hint" style="color:#d9a441">● 一般</span>';
-        return '<button class="topic'+(UI.topic===t.id?" on":"")+'" data-topic="'+t.id+'" title="'+t.desc+'">'+t.name+hint+"</button>";
+        var wishT=[a,b].some(function(c){return wishKnown(c)&&storyArc(c).wish.kind==="topic"&&storyArc(c).wish.target===t.id;});
+        return '<button class="topic'+(UI.topic===t.id?" on":"")+'" data-topic="'+t.id+'" title="'+t.desc+'">'+t.name
+          +(wishT?'<span class="hint" style="color:var(--accent)">📖 心愿</span>':"")+hint+"</button>";
       }).join("")+"</div>"
     +'<div class="row" style="margin:10px 0"><span class="tag '+(rate>=70?"sage":rate>=45?"gold":"hot")+'">成功率约 '+rate+"%</span>"
     +'<span class="tag gold">成功介绍费 +'+fee+" 金币</span>"
@@ -1432,6 +2022,9 @@ function pairPanelHTML(){
     +(activeFortune()==="red"?'<span class="tag hot">🧧 红线签成功率 +8% 生效中</span>':"")
     +(activeFortune()==="wealth"?'<span class="tag gold">🪙 财运签介绍费 +25% 生效中</span>':"")
     +(S.combo>=1?'<span class="tag hot">⚡ 连击 ×'+S.combo+" · 成功额外 +"+comboBonusNext()+" 金币</span>":"")
+    +(wishBonus?((wishKnown(a)||wishKnown(b))
+        ?'<span class="tag sage">📖 心愿达成，成功率 +'+wishBonus+'%</span>'
+        :'<span class="tag gold">✨ 冥冥中有加成 +'+wishBonus+'%（挖挖故事？）</span>'):"")
     +"</div>"
     +'<button class="btn primary block" id="matchBtn" '+(S.slots<=0?"disabled":"")+">💘 安排介绍（"
     +((S.freeMatchFor===a.id||S.freeMatchFor===b.id)?"优先再约 · 不占时段":"1 时段")
@@ -1446,6 +2039,8 @@ function venuePickerHTML(p){
         return '<button class="venue'+(UI.venue===v.id?" on":"")+'" data-venue="'+v.id+'"><span style="font-size:19px">'+v.icon+"</span><b>"+v.name+"</b><span>"
           +(v.cost?v.cost+" 金币":"免费")
           +(aff?' · <span class="aff" style="color:var(--sage)">氛围 +'+aff+"</span>":"")
+          +([p.a,p.b].some(function(c){return wishKnown(c)&&storyArc(c).wish.kind==="venue"&&storyArc(c).wish.target===v.id;})
+            ?' · <span style="color:var(--accent);font-weight:800">📖 心愿场</span>':"")
           +"</span></button>";
       }).join("")+"</div>";
 }
@@ -1510,6 +2105,22 @@ function couplesTabHTML(){
           +'<div class="muted" style="font-size:12px;margin-top:3px">第 '+cp.sinceDay+" 天牵线 · 契合 "+cp.compat+(cp.broken?" · 已分开":"")+"</div></div>";
       }).join("")+"</div></section>";
   }
+  var bookStats=storyBookStats();
+  html+='<section class="card" style="margin-top:12px"><h2>📚 人物故事册 <span class="sub">每位客户一篇三章小传 · 已收集 '+bookStats.entries+' 篇 · 读完 '+bookStats.chapters+' 章</span></h2>';
+  if(!S.storyBook||!S.storyBook.length)
+    html+='<div class="empty">故事册还空着<br><span class="muted">点客户详情听小传：信任 ≥40 听来历、≥65 听心结（要做抉择）、≥80 或撮合成功解锁愿望。心结解释雷区，愿望对上场子/话题/对方特质有加成。</span></div>';
+  else
+    html+='<div class="book">'+S.storyBook.slice(0,40).map(function(e){
+      var read=e.chapters.filter(function(x){return x;}).length;
+      return '<button class="book-card" data-storybook="'+e.id+'">'
+        +'<span class="phs"><img src="'+PORTRAITS[e.portrait]+'" alt=""><span><b>'+e.icon+' 《'+esc(e.title)+'》</b>'
+        +'<span class="muted" style="font-size:12px">'+esc(e.name)+' · 第 '+e.day+' 天</span></span></span>'
+        +'<span class="dots">'+[0,1,2].map(function(i){return e.chapters[i]?"●":"○";}).join("")+'</span>'
+        +'<span class="muted" style="font-size:12px"> '+read+'/3 章</span>'
+        +(e.ending?'<span class="end" style="display:block">✦ '+esc(e.ending)+'</span>':"")
+        +'</button>';
+    }).join("")+'</div>';
+  html+="</section>";
   if(S.letters.length){
     html+='<section class="card" style="margin-top:12px"><h2>💌 感谢信收藏 <span class="sub">共 '+S.letters.length+' 封 · 牵线成功和回访都会收到</span></h2>'
       +S.letters.slice(0,20).map(function(lt){
@@ -1584,7 +2195,8 @@ function manageTabHTML(){
     +'<span class="tag">聊天打听 '+S.stats.chats+" 次</span>"
     +'<span class="tag gold">🔥 连营 '+S.streak+" 天</span>"
     +'<span class="tag hot">⚡ 最高连击 ×'+S.bestCombo+"</span>"
-    +'<span class="tag sage">💌 感谢信 '+S.letters.length+" 封</span></div>"
+    +'<span class="tag sage">💌 感谢信 '+S.letters.length+' 封</span>'
+    +'<span class="tag gold">📚 故事册 '+storyBookStats().entries+' 篇 · '+storyBookStats().chapters+' 章</span></div>'
     +'<h2 style="margin-top:16px">📖 营业日志</h2><div id="log">'
     +S.log.slice(0,30).map(function(l){return "<div><b>第"+l.day+"天</b> "+esc(l.text)+"</div>";}).join("")
     +"</div></section>";
@@ -1615,6 +2227,7 @@ function miniHTML(){
     +(activeFortune()?("🧧 "+fortuneDef(activeFortune()).name+"生效中"):"🧧 今日运势签还没抽")
     +" · 🔥 连营 "+S.streak+" 天 · ⚡ 连击 ×"+S.combo
     +(S.preview?" · 🔮 明日新客 ×"+S.preview.count+(S.preview.vips.some(function(v){return v;})?"（含 VIP）":""):"")
+    +" · 📖 故事册 "+(S.storyBook?S.storyBook.length:0)+" 篇"
     +"</p>"
     +'<div class="row"><button class="btn small" id="miniCat">🐱 摸猫</button>'
     +'<button class="btn small gold" id="miniAdvance">🌅 推进一天</button>'
@@ -1633,7 +2246,7 @@ function render(){
     +'<button data-tab="couples" class="'+(UI.tab==="couples"?"on":"")+'">💑 档案'+(due?' <span class="dot">'+due+"</span>":"")+"</button>"
     +'<button data-tab="manage" class="'+(UI.tab==="manage"?"on":"")+'">🧮 经营</button></nav>'
     +(UI.tab==="shop"?shopTabHTML():UI.tab==="couples"?couplesTabHTML():manageTabHTML())
-    +'<footer class="note">婚恋介绍所 · 离线版 — 单文件运行，不联网，存档在本机浏览器<br>主线男女恋爱；同性义气够了能结拜成铁哥们/铁姐们</footer>'
+    +'<footer class="note">婚恋介绍所 · 离线版 — 单文件运行，不联网，存档在本机浏览器<br>主线男女恋爱；同性义气够了能结拜成铁哥们/铁姐们；每位客户都有一篇三章小传，聊天挖掘、故事册收集</footer>'
     +"</div>";
   app.innerHTML=html;
   bindEvents();
@@ -1726,18 +2339,47 @@ function showClientDetail(id){
     ["耐心 / 信任",c.patience+" / "+c.trust]
   ];
   var hidden=nextHidden(c);
+  var arc=storyArc(c);
+  var prog=storyProgress(c);
+  var storyHTML='<div class="detail-story"><b>📖 人物小传'
+    +(prog>0?"《"+esc(arc.title)+"》":"")
+    +' <span class="muted">已读 '+prog+'/3 章</span></b>'
+    +[0,1,2].map(function(i){
+        if(c.story&&c.story.unlocked[i])
+          return "<p class='story-chap'>第"+(i+1)+"章 · "+STORY_CHAPTERS[i]+"</p><p class='story-text'>"+esc(storyChapterText(c,i))+"</p>";
+        return "<p class='muted' style='margin:7px 0'>🔒 第"+(i+1)+"章「"+STORY_CHAPTERS[i]+"」"
+          +(i===2?"信任 ≥80 后聊天，或撮合成功解锁":"信任 ≥"+STORY_GATES[i]+" 后聊天解锁")+"</p>";
+      }).join("")
+    +(wishKnown(c)?"<p class='muted'>💡 心愿：<b>"+esc(arc.wish.label)+"</b>（配对对上心愿，成功率 +6%）</p>":"")
+    +"</div>";
+  var buttons=[];
+  if(hidden) buttons.push({label:"💬 聊天打听「"+REVEAL_LABEL[hidden]+"」（1 时段）",sub:"剩余时段 "+S.slots,fn:function(){
+    setTimeout(function(){ chatClient(id); },50);
+  }});
+  else buttons.push({label:"✅ 底细已全摸清",sub:"可以放心配对了"});
+  var nextIdx=storyNextChapter(c);
+  if(nextIdx>=0){
+    if(c.trust>=STORY_GATES[nextIdx])
+      buttons.push({label:"📖 听小传第"+(nextIdx+1)+"章「"+STORY_CHAPTERS[nextIdx]+"」（1 时段）",
+        sub:"信任 +6、耐心 +4"+(nextIdx===1?"，听完心结要做抉择":nextIdx===2?"，解锁心愿加成":""),
+        fn:function(){ setTimeout(function(){ chatStory(id); },50); }});
+    else
+      buttons.push({label:"🔒 小传第"+(nextIdx+1)+"章「"+STORY_CHAPTERS[nextIdx]+"」需信任 ≥"+STORY_GATES[nextIdx],
+        sub:"当前信任 "+c.trust+"，聊天/奶茶/安抚都能涨信任",
+        fn:function(){ toast("信任还不够，先和"+c.name+"多聊聊、请杯奶茶"); return false; }});
+  }
+  if(c.story&&c.story.unlocked[1]&&!c.story.knotChoice)
+    buttons.push({label:"💭 心结还没解开，聊聊？",sub:"开导 / 记心里避雷 / 劝放下，三选一",
+      fn:function(){ setTimeout(function(){ knotChoiceModal(id); },50); }});
+  buttons.push({label:"🧋 请喝奶茶（30 金币）",sub:"耐心 +16、信任 +8，每人每天一次",fn:function(){ teaClient(id); return false; }});
+  buttons.push({label:UI.selected.indexOf(id)>=0?"取消选中":"💞 选中他/她配对",primary:true,fn:function(){ onClientClick(id,true); }});
   showModal({
     portraits:[c.portrait],
     title:c.name+(c.vip?" · VIP":"")+"（"+(c.gender==="F"?"♀":"♂")+"）",
     body:'<dl class="detail-grid" style="text-align:left">'
-      +rows.map(function(r){return "<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>";}).join("")+"</dl>",
-    buttons:[
-      hidden?{label:"💬 聊天打听「"+REVEAL_LABEL[hidden]+"」（1 时段）",sub:"剩余时段 "+S.slots,fn:function(){
-        setTimeout(function(){ chatClient(id); },50);
-      }}:{label:"✅ 底细已全摸清",sub:"可以放心配对了"},
-      {label:"🧋 请喝奶茶（30 金币）",sub:"耐心 +16、信任 +8，每人每天一次",fn:function(){ teaClient(id); return false; }},
-      {label:UI.selected.indexOf(id)>=0?"取消选中":"💞 选中他/她配对",primary:true,fn:function(){ onClientClick(id,true); }}
-    ]
+      +rows.map(function(r){return "<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>";}).join("")+"</dl>"
+      +storyHTML,
+    buttons:buttons
   });
 }
 
@@ -1804,6 +2446,9 @@ function bindEvents(){
   document.querySelectorAll("[data-client]").forEach(function(el){
     el.addEventListener("click",function(){ onClientClick(el.getAttribute("data-client")); });
     el.addEventListener("dblclick",function(){ showClientDetail(el.getAttribute("data-client")); });
+  });
+  document.querySelectorAll("[data-storybook]").forEach(function(el){
+    el.addEventListener("click",function(){ readStoryBook(el.getAttribute("data-storybook")); });
   });
   document.querySelectorAll("[data-detail]").forEach(function(el){
     el.addEventListener("click",function(){ showClientDetail(el.getAttribute("data-detail")); });
