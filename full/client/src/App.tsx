@@ -2796,6 +2796,8 @@ function ClientCard({
   triedWithSelected,
   onPick,
   onTalk,
+  onHearStory,
+  onResolveKnot,
   onNegotiate,
   onRemedy,
   scoutActive,
@@ -2813,6 +2815,8 @@ function ClientCard({
   triedWithSelected: boolean;
   onPick: () => void;
   onTalk: (topic: TalkTopic) => void;
+  onHearStory: () => void;
+  onResolveKnot: (choiceIndex: number) => void;
   onNegotiate: (mode: "bargain" | "rush" | "decline") => void;
   onRemedy: (mode: "apology" | "treat" | "rematch") => void;
   scoutActive: boolean;
@@ -2849,7 +2853,7 @@ function ClientCard({
             : { ["--ribbon-a" as string]: "#8fb0c9", ["--ribbon-b" as string]: "#c3d8e8" }
         }
       />
-      {(client.vip || client.secondGen || client.commission || (hinted && !selected)) && (
+      {(client.vip || client.secondGen || client.commission || client.bioRare || (client.knotState === "pending" && client.bioUnlocked >= 2) || (hinted && !selected)) && (
         <span className="mb-1.5 flex flex-wrap gap-1">
           {client.secondGen && (
             <span className="px-chip -rotate-2 bg-[#d8f3e8] px-1.5 py-0.5 text-[10px] font-bold" title={`父母：${client.origin}`}>
@@ -2864,6 +2868,16 @@ function ClientCard({
           {client.commission && (
             <span className="px-chip -rotate-1 bg-[#ffe3ec] px-1.5 py-0.5 text-[10px] font-bold" title={client.commission.text}>
               📋 委托 · 还剩 {Math.max(0, client.commission.deadlineDay - day)} 天 · 赏金 {client.commission.bounty}
+            </span>
+          )}
+          {client.bioRare && (
+            <span className="px-chip rotate-1 bg-[#ffe9a8] px-1.5 py-0.5 text-[10px] font-bold" title="稀有故事：小传值得集齐三章">
+              ✨ 稀有故事
+            </span>
+          )}
+          {client.knotState === "pending" && client.bioUnlocked >= 2 && (
+            <span className="px-chip -rotate-1 bg-[#e8e3ff] px-1.5 py-0.5 text-[10px] font-bold">
+              🪢 心结待解
             </span>
           )}
           {client.vip && (
@@ -3064,6 +3078,92 @@ function ClientCard({
           <p className="mt-1 text-[11px] font-bold text-red-600">🌙 今天时段用完了，推进到明天再接待</p>
         )}
       </div>
+      <div className="mt-2 border-t border-dashed border-[#d8a8b8] pt-1.5">
+        <p className="text-[11px] font-bold">
+          📖 小传《{client.bioTitle}》
+          <span className="ml-1 text-[10px] font-bold text-[var(--dim)]">
+            已解锁 {client.bioUnlocked}/3 章{client.bioRare ? " · ✨稀有" : ""}
+          </span>
+        </p>
+        <div className="mt-1 flex flex-col gap-1 text-xs leading-relaxed">
+          <p><b>📜 来历：</b>{client.bioOrigin}</p>
+          {client.bioUnlocked >= 2 ? (
+            <p><b>🪢 心结：</b>{client.bioKnot}</p>
+          ) : (
+            <p className="font-bold text-[var(--dim)]">🔒 心结章：TA 为什么怕「雷区」，听故事或聊雷区真心话解锁（敏感章信任-3，否则+4，耐心-1）。</p>
+          )}
+          {client.bioUnlocked >= 3 ? (
+            <>
+              <p><b>🌟 愿望：</b>{client.bioWish}</p>
+              <p className="font-bold text-[#0e7c66]">
+                💡 心仪场子：{DATE_PLANS.find((d) => d.id === client.bioWishPlan)?.name ?? "咖啡馆"}（+3）· 心仪话题：{TOPIC_CARDS.find((t) => t.id === client.bioWishTopic)?.name ?? "聊美食"}（+2）· 劝说放宽硬条件更容易
+              </p>
+            </>
+          ) : (
+            <p className="font-bold text-[var(--dim)]">
+              🔒 愿望章：{client.bioUnlocked >= 2 ? `信任到 70 解锁（现在 ${client.favor}）` : "先解锁心结章，再把信任提到 70"}，或撮合成功自动解锁；解锁后心仪场子/话题有约会加成。
+            </p>
+          )}
+        </div>
+        {client.bioUnlocked < 3 && (
+          <button
+            type="button"
+            className="px-btn mt-1.5 w-full px-2 py-1.5 text-xs"
+            style={{ background: "#e8e3ff" }}
+            disabled={busy || slotsLeft < 1 || (client.bioUnlocked === 2 && client.favor < 70)}
+            onClick={onHearStory}
+            aria-label={
+              client.bioUnlocked < 2
+                ? `听${client.name}的故事，解锁心结章，占1个时段，耐心减1`
+                : client.favor < 70
+                  ? `听${client.name}的愿望章需要信任70，现在${client.favor}`
+                  : `听${client.name}的故事，解锁愿望章，占1个时段，信任加5`
+            }
+          >
+            {slotsLeft < 1
+              ? "🌙 时段不够，明天再听 TA 的故事"
+              : client.bioUnlocked < 2
+                ? "📖 听 TA 的故事 · 解锁心结章（1时段）"
+                : client.favor < 70
+                  ? `🔒 愿望章需信任 70（现在 ${client.favor}）`
+                  : "📖 听 TA 的故事 · 解锁愿望章（1时段）"}
+          </button>
+        )}
+        {client.knotState === "done" && (
+          <p className="mt-1.5 border-2 border-[#3ec6a7] bg-[#e6f7f0] px-2 py-1 text-[11px] font-bold">
+            🪢 心结已解「{client.knotTitle}」：{client.knotLine}（介绍成功率 +4%）
+          </p>
+        )}
+        {client.knotState === "ignored" && (
+          <p className="mt-1.5 border-2 border-[#adb5bd] bg-[#f1f3f5] px-2 py-1 text-[11px] font-bold text-[var(--dim)]">
+            🪢 心结未解「{client.knotTitle}」：TA 介绍时有点放不开（成功率 -3%）
+          </p>
+        )}
+        {client.knotKind && client.knotState === "pending" && client.bioUnlocked >= 2 && (
+          <div className="mt-1.5 border-2 border-[#9a86c8] bg-[#f3f0ff] p-2">
+            <p className="text-xs font-bold">🪢 心结事件 · {client.knotTitle}</p>
+            <p className="mt-0.5 text-xs leading-relaxed">{client.knotText}</p>
+            <div className="mt-1.5 flex flex-col gap-1" role="group" aria-label={`处理${client.name}的心结`}>
+              {client.knotChoices.map((label, i) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="px-btn px-2 py-1.5 text-left text-[11px] leading-tight"
+                  style={{ background: i === 0 ? "#ffe3ec" : i === 1 ? "#fff6d9" : "#fff" }}
+                  disabled={busy || (i < 2 && slotsLeft < 1) || (i === 0 && coins < 30)}
+                  onClick={() => onResolveKnot(i)}
+                  aria-label={`心结抉择：${label}${i < 2 && slotsLeft < 1 ? "，时段不够" : ""}${i === 0 && coins < 30 ? "，金币不够" : ""}`}
+                >
+                  <span className="font-bold">{label}</span>
+                  {(i < 2 && slotsLeft < 1) || (i === 0 && coins < 30) ? (
+                    <span className="block text-[9px] font-bold text-red-600">{i === 0 && coins < 30 ? "金币不够 30" : "🌙 时段不够"}</span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
       {client.commission && (
         <div className="mt-2 border-t border-dashed border-[#d8a8b8] pt-1.5">
           <p className="text-[10px] font-bold text-[var(--dim)]">
@@ -3163,7 +3263,7 @@ function ClientCard({
 
 // ---------- Main app ----------
 
-type Tab = "shop" | "couples" | "upgrade" | "log";
+type Tab = "shop" | "couples" | "story" | "upgrade" | "log";
 
 
 export function App() {
@@ -3471,6 +3571,26 @@ export function App() {
     onSuccess: (env) => applyEnvelope(env),
     onError,
   });
+  const hearStoryMut = useMutation({
+    mutationFn: (clientId: string) => api.hearStory({ clientId }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const knotMut = useMutation({
+    mutationFn: (args: { clientId: string; choiceIndex: number }) => api.resolveKnot(args),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const coupleChapterMut = useMutation({
+    mutationFn: (args: { coupleId: string; choiceIndex: number }) => api.resolveCoupleChapter(args),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
+  const mainlineMut = useMutation({
+    mutationFn: (choiceIndex: number) => api.resolveMainline({ choiceIndex }),
+    onSuccess: (env) => applyEnvelope(env),
+    onError,
+  });
   const todosMut = useMutation({
     mutationFn: () => api.processTodos({}),
     onSuccess: (env) => applyEnvelope(env),
@@ -3503,7 +3623,8 @@ export function App() {
     goalMut.isPending || claimGoalMut.isPending || skillMut.isPending ||
     negotiateMut.isPending || remedyMut.isPending || assignMut.isPending ||
     signMut.isPending || streakMut.isPending || periodMut.isPending || letterMut.isPending ||
-    blessMut.isPending || storyMut.isPending || todosMut.isPending || ackMut.isPending;
+    blessMut.isPending || storyMut.isPending || todosMut.isPending || ackMut.isPending ||
+    hearStoryMut.isPending || knotMut.isPending || coupleChapterMut.isPending || mainlineMut.isPending;
 
   const data = game.data;
   const state = data?.state;
@@ -3626,15 +3747,15 @@ export function App() {
     if (best) setPlanId(best.id);
   }, [selectedClients, pairInfo]);
 
-  // Keyboard: 1-4 switch tabs (not while typing or a modal is up).
+  // Keyboard: 1-5 switch tabs (not while typing or a modal is up).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || notice) return;
       if (state?.pendingEvent || state?.pendingCoupleEvent || state?.pendingBuddyEvent) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      const tabs: Tab[] = ["shop", "couples", "upgrade", "log"];
-      const idx = ["1", "2", "3", "4"].indexOf(e.key);
+      const tabs: Tab[] = ["shop", "couples", "story", "upgrade", "log"];
+      const idx = ["1", "2", "3", "4", "5"].indexOf(e.key);
       if (idx >= 0) setTab(tabs[idx]!);
       else if (e.key === "n" || e.key === "N") {
         if (!busy && !state?.pendingDateEvent) advanceMut.mutate(1);
@@ -3873,6 +3994,30 @@ export function App() {
       });
     }
   }
+  const chapterWaiting = state.couples.filter((c) => c.pendingChapter);
+  if (chapterWaiting.length > 0) {
+    todos.push({
+      label: `📖 ${chapterWaiting[0]!.a.name} 与 ${chapterWaiting[0]!.b.name} 的故事章节「${chapterWaiting[0]!.pendingChapter!.title}」等你抉择`,
+      urgent: true,
+      onClick: () => setTab("couples"),
+    });
+  }
+  if (data.mainline && !data.mainline.lockedHint) {
+    todos.push({
+      label: `🏮 店铺主线「${data.mainline.title}」可推进`,
+      onClick: () => setTab("story"),
+    });
+  }
+  const knotWaiting = state.clients.filter((c) => c.knotState === "pending" && c.bioUnlocked >= 2);
+  if (knotWaiting.length > 0) {
+    todos.push({
+      label: `🪢 ${knotWaiting[0]!.name} 的心结「${knotWaiting[0]!.knotTitle}」等你帮 TA 解开`,
+      onClick: () => {
+        setTab("shop");
+        setSelected([knotWaiting[0]!.id]);
+      },
+    });
+  }
   if (nextLvl && state.coins >= nextLvl.cost && state.reputation >= nextLvl.repReq) {
     todos.push({
       label: `⬆️ 可以升级为「${nextLvl.name}」了`,
@@ -4000,9 +4145,11 @@ export function App() {
               <div><dt className="inline font-bold">🎴 开店抽签与连营</dt><dd className="inline">：每天三张运势签翻牌三选一，加成互斥且各有代价；连营天数断签不清零只暂停，3/7/14/30/60/100 天有里程碑奖励。</dd></div>
               <div><dt className="inline font-bold">🔥 牵线连胜</dt><dd className="inline">：连续撮合成功攒连胜，2 连胜起奖励递增封顶 60 金币，3/5 连胜另有口碑；约会失败或 14 天不撮合清零。</dd></div>
               <div><dt className="inline font-bold">📅 周/月目标与晋升</dt><dd className="inline">：撮合 +3 点、委托 +2 点、回访/今日目标 +1 点，周目标三档、月目标三档；声望分（口碑+撮合×3+结婚×8）晋升学徒→金牌→月老传人，被动涨介绍费与成功率。</dd></div>
+              <div><dt className="inline font-bold">📖 人物小传三章</dt><dd className="inline">：每位客户有来历/心结/愿望三章故事（客户卡上读）。来历公开；心结章占 1 时段听（或聊雷区解锁），解释雷区来历，敏感章信任 -3；愿望章信任到 70 或撮合成功解锁，心仪场子 +3、心仪话题 +2、劝说更容易。部分客户带专属心结事件，解开得隐藏加成 +4%，不管则 -3%。</dd></div>
+              <div><dt className="inline font-bold">🏮 故事页</dt><dd className="inline">：店铺主线六章（姻缘墙来历→老街改造→竞对阿珍→店猫庙会→月老庙大典→街区新章）抉择影响口碑客流装饰；姻缘图谱看关系网点节点读小传；故事收集册集小传/主线/结局完成度，稀有故事有标记。情侣回访先做故事抉择再结算，羁绊影响结婚/生子/分手。</dd></div>
               <div><dt className="inline font-bold">📸 相册与姻缘墙</dt><dd className="inline">：成功合影、感谢信、喜帖都收进情侣页；周年纪念日 30 天内可祝福（1 时段 30 金币，羁绊+8、口碑+1、回赠谢礼）；姻缘墙集齐 5/15/30/60 件涨口碑。</dd></div>
               <div><dt className="inline font-bold">🔭 明日预告与离线</dt><dd className="inline">：推进时间前看明日来客概率、回访、委托与纪念日；离开 2 小时以上回来，店猫招客小费封顶到账（最多 120 金币，扣猫粮）。</dd></div>
-              <div><dt className="inline font-bold">⌨️ 快捷键</dt><dd className="inline">：1-4 切页签，N 推进到明天，G 一键处理待办，H 月老提示，? 数值说明。</dd></div>
+              <div><dt className="inline font-bold">⌨️ 快捷键</dt><dd className="inline">：1-5 切页签，N 推进到明天，G 一键处理待办，H 月老提示，? 数值说明。</dd></div>
               <div><dt className="inline font-bold">🏠 房租与客流</dt><dd className="inline">：每 30 天交房租（+员工工资）；新客户约每周 2 位（广告 3 位），推进时间才会推门进店。</dd></div>
             </dl>
           </section>
@@ -4959,6 +5106,8 @@ export function App() {
                       scoutActive={staffRoleActive(state, "scout")}
                       trustSign={activeSignOf(state)?.id === "trust"}
                       onTalk={(topic) => talkMut.mutate({ clientId: c.id, topic })}
+                      onHearStory={() => hearStoryMut.mutate(c.id)}
+                      onResolveKnot={(choiceIndex) => knotMut.mutate({ clientId: c.id, choiceIndex })}
                       onNegotiate={(mode) => negotiateMut.mutate({ clientId: c.id, mode })}
                       onRemedy={(mode) => remedyMut.mutate({ clientId: c.id, mode })}
                     />
@@ -5034,7 +5183,7 @@ export function App() {
                     <li key={line} className="px-tag bg-[#fff6d9] px-1.5 py-0.5 text-[11px] font-bold">{line}</li>
                   ))}
                 </ul>
-                <p className="mt-1 text-[10px] font-bold text-[var(--dim)]">快捷键：N 推进到明天 · G 一键处理待办 · H 月老提示 · 1-4 切页签</p>
+                <p className="mt-1 text-[10px] font-bold text-[var(--dim)]">快捷键：N 推进到明天 · G 一键处理待办 · H 月老提示 · 1-5 切页签</p>
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {(
@@ -5105,6 +5254,7 @@ export function App() {
             onCare={(id, kind) => careMut.mutate({ coupleId: id, kind })}
             onReadLetter={(id) => letterMut.mutate(id)}
             onBless={(id) => blessMut.mutate(id)}
+            onResolveChapter={(id, choiceIndex) => coupleChapterMut.mutate({ coupleId: id, choiceIndex })}
           />
         )}
 
@@ -5492,6 +5642,16 @@ export function App() {
           </section>
         )}
 
+        {tab === "story" && (
+          <StoryTab
+            state={state}
+            mainline={data.mainline}
+            busy={busy}
+            coins={state.coins}
+            onResolveMainline={(choiceIndex) => mainlineMut.mutate(choiceIndex)}
+          />
+        )}
+
         {tab === "log" && <LogTab state={state} />}
 
         {/* Bottom spacer inside the scroll area so the last panel (e.g. 推进时间
@@ -5528,13 +5688,14 @@ export function App() {
       )}
 
       {/* tab bar */}
-      <nav aria-label="游戏页签" className="grid grid-cols-4 gap-2 pb-2 pt-1">
+      <nav aria-label="游戏页签" className="grid grid-cols-5 gap-1.5 pb-2 pt-1">
         {(
           [
             { id: "shop", label: "🏪 店里", keyHint: "1" },
             { id: "couples", label: `💑 情侣${dueTotal > 0 ? ` (${dueTotal})` : ""}`, keyHint: "2" },
-            { id: "upgrade", label: "🏢 经营", keyHint: "3" },
-            { id: "log", label: "📜 记录", keyHint: "4" },
+            { id: "story", label: "📖 故事", keyHint: "3" },
+            { id: "upgrade", label: "🏢 经营", keyHint: "4" },
+            { id: "log", label: "📜 记录", keyHint: "5" },
           ] as { id: Tab; label: string; keyHint: string }[]
         ).map((t) => {
           const badge =
@@ -5542,6 +5703,10 @@ export function App() {
               ? todos.length
               : t.id === "couples"
                 ? dueTotal + state.letters.filter((l) => !l.read).length + anniversaryDue.length
+                : t.id === "story"
+                  ? (data.mainline && !data.mainline.lockedHint ? 1 : 0) +
+                    state.couples.filter((c) => c.pendingChapter).length +
+                    state.clients.filter((c) => c.knotState === "pending" && c.bioUnlocked >= 2).length
                 : t.id === "upgrade"
                   ? (periodClaimable ? 1 : 0) +
                     (state.day >= 7 && (["azhen", "cat", "regular"] as StoryLine[]).some((line) => !storyLockedReason(state, line)) ? 1 : 0)
@@ -5951,6 +6116,433 @@ export function App() {
 
 // ---------- Couples tab ----------
 
+// ---------- Story tab: mainline +姻缘图谱 + collection book ----------
+
+const MAINLINE_TITLES: { id: string; title: string; icon: string }[] = [
+  { id: "wall-origin", title: "第一章 · 姻缘墙的来历", icon: "🧱" },
+  { id: "old-street", title: "第二章 · 老街改造", icon: "🏮" },
+  { id: "azhen-rival", title: "第三章 · 竞对与同行", icon: "👀" },
+  { id: "cat-temple", title: "第四章 · 店猫与庙会", icon: "🐱" },
+  { id: "temple-fair", title: "第五章 · 月老庙大典", icon: "🏮" },
+  { id: "new-chapter", title: "终章 · 街区新章", icon: "🌸" },
+];
+const MAINLINE_DECOR_NAMES: Record<string, string> = {
+  wallFragment: "姻缘墙残片",
+  templeThread: "庙会红线",
+  templePlaque: "月老祠牌匾",
+  streetLandmark: "街区地标",
+};
+const ENDING_DEFS: { id: string; label: string; icon: string; hint: string }[] = [
+  { id: "meetParents", label: "见家长了", icon: "🏠", hint: "情侣半年回访见家长" },
+  { id: "married", label: "喜结连理", icon: "💒", hint: "情侣一年后结婚" },
+  { id: "baby", label: "迎来宝宝", icon: "👶", hint: "情侣一年后生娃" },
+  { id: "longlasting", label: "长长久久", icon: "💞", hint: "情侣一年后感情依旧" },
+  { id: "breakup", label: "体面分手", icon: "💔", hint: "有情侣分手（也是故事的一种）" },
+  { id: "buddyYear", label: "比爱情长久", icon: "🍺", hint: "铁子结拜满一年还铁着" },
+];
+
+type GraphNode = {
+  key: string;
+  name: string;
+  kind: string;
+  gender: string;
+  age: number;
+  job: string;
+  appearance?: Client["appearance"];
+  bioTitle: string;
+  bioOrigin: string;
+  bioKnot: string;
+  bioWish: string;
+  bioUnlocked: number;
+  bioRare: boolean;
+  note: string;
+};
+
+function StoryTab({
+  state,
+  mainline,
+  busy,
+  coins,
+  onResolveMainline,
+}: {
+  state: GameState;
+  mainline: Envelope["mainline"];
+  busy: boolean;
+  coins: number;
+  onResolveMainline: (choiceIndex: number) => void;
+}) {
+  const [selectedKey, setSelectedKey] = useState("");
+  const [bookShown, setBookShown] = useState(12);
+
+  const nodes: GraphNode[] = [];
+  const byName = new Map<string, GraphNode>();
+  const addNode = (n: GraphNode) => {
+    if (byName.has(n.name)) return byName.get(n.name)!;
+    nodes.push(n);
+    byName.set(n.name, n);
+    return n;
+  };
+  for (const c of state.clients) {
+    addNode({
+      key: `client-${c.id}`,
+      name: c.name,
+      kind: c.secondGen ? "二代客户" : "店里客户",
+      gender: c.gender,
+      age: c.age,
+      job: c.job,
+      appearance: c.appearance,
+      bioTitle: c.bioTitle,
+      bioOrigin: c.bioOrigin,
+      bioKnot: c.bioKnot,
+      bioWish: c.bioWish,
+      bioUnlocked: c.bioUnlocked,
+      bioRare: c.bioRare,
+      note: c.secondGen && c.origin ? `父母：${c.origin}` : `想要「${c.want}」· 信任 ${c.favor} · 还能等 ${c.patience} 天`,
+    });
+  }
+  for (const couple of state.couples) {
+    for (const p of [couple.a, couple.b]) {
+      addNode({
+        key: `couple-${couple.id}-${p.name}`,
+        name: p.name,
+        kind: `情侣 · ${couple.status}`,
+        gender: p.gender,
+        age: p.age,
+        job: p.job,
+        appearance: p.appearance,
+        bioTitle: p.bioTitle,
+        bioOrigin: p.bioOrigin,
+        bioKnot: p.bioKnot,
+        bioWish: p.bioWish,
+        bioUnlocked: p.bioUnlocked,
+        bioRare: p.bioRare,
+        note: `与 ${p.name === couple.a.name ? couple.b.name : couple.a.name} 第 ${couple.matchedDay} 天牵线 · 羁绊 ${couple.bond}`,
+      });
+    }
+  }
+  for (const bd of state.buddies) {
+    for (const p of [bd.a, bd.b]) {
+      addNode({
+        key: `buddy-${bd.id}-${p.name}`,
+        name: p.name,
+        kind: `${bd.kind} · ${bd.status}`,
+        gender: p.gender,
+        age: p.age,
+        job: p.job,
+        appearance: p.appearance,
+        bioTitle: p.bioTitle,
+        bioOrigin: p.bioOrigin,
+        bioKnot: p.bioKnot,
+        bioWish: p.bioWish,
+        bioUnlocked: p.bioUnlocked,
+        bioRare: p.bioRare,
+        note: `与 ${p.name === bd.a.name ? bd.b.name : bd.a.name} 结拜 · 义气 ${bd.loyalty}`,
+      });
+    }
+  }
+  const shownNodes = nodes.slice(0, 28);
+  const shownNames = new Set(shownNodes.map((n) => n.name));
+  const edges: { a: string; b: string; kind: string }[] = [];
+  for (const couple of state.couples)
+    if (shownNames.has(couple.a.name) && shownNames.has(couple.b.name))
+      edges.push({ a: couple.a.name, b: couple.b.name, kind: "情侣" });
+  for (const bd of state.buddies)
+    if (shownNames.has(bd.a.name) && shownNames.has(bd.b.name))
+      edges.push({ a: bd.a.name, b: bd.b.name, kind: "铁子" });
+  for (const c of state.clients) {
+    if (c.secondGen && c.origin) {
+      for (const parent of c.origin.split(" 与 ")) {
+        const pn = parent.trim();
+        if (shownNames.has(pn) && shownNames.has(c.name))
+          edges.push({ a: pn, b: c.name, kind: "二代" });
+      }
+    }
+    if (c.buddyName && shownNames.has(c.buddyName) && shownNames.has(c.name))
+      edges.push({ a: c.name, b: c.buddyName, kind: "铁子" });
+  }
+  const pos = new Map<string, { x: number; y: number }>();
+  shownNodes.forEach((n, i) => {
+    const angle = (i / Math.max(1, shownNodes.length)) * Math.PI * 2 - Math.PI / 2;
+    const ring = shownNodes.length > 14 && i % 2 === 1 ? 0.62 : 1;
+    pos.set(n.name, {
+      x: 200 + Math.cos(angle) * 168 * ring,
+      y: 160 + Math.sin(angle) * 128 * ring,
+    });
+  });
+  const selectedNode = shownNodes.find((n) => n.key === selectedKey) ?? null;
+
+  // Collection book: archived bios merged with people still in shop.
+  const bookMap = new Map<string, { name: string; title: string; rare: boolean; unlocked: number; origin: string; knot: string; wish: string }>();
+  for (const b of state.storyBook.bios)
+    bookMap.set(b.name, { name: b.name, title: b.title, rare: b.rare, unlocked: b.unlocked, origin: b.origin, knot: b.knot, wish: b.wish });
+  for (const n of nodes) {
+    const cur = bookMap.get(n.name);
+    if (!cur || n.bioUnlocked > cur.unlocked)
+      bookMap.set(n.name, { name: n.name, title: n.bioTitle, rare: n.bioRare, unlocked: n.bioUnlocked, origin: n.bioOrigin, knot: n.bioKnot, wish: n.bioWish });
+  }
+  const book = [...bookMap.values()].sort((x, y) => Number(y.rare) - Number(x.rare) || y.unlocked - x.unlocked);
+  const chaptersGot = book.reduce((sum, b) => sum + b.unlocked, 0);
+  const chaptersTotal = Math.max(1, book.length * 3);
+  const endingsGot = ENDING_DEFS.filter((e) => state.storyBook.endings.includes(e.id)).length;
+  const completion = Math.round(
+    ((chaptersGot / chaptersTotal) * 0.5 +
+      (state.mainline.done.length / MAINLINE_TITLES.length) * 0.25 +
+      (endingsGot / ENDING_DEFS.length) * 0.25) *
+      100,
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Shop mainline */}
+      <section aria-label="店铺主线" className="px-panel p-3" style={{ background: "linear-gradient(180deg,#fff8ec,#fdeeda)" }}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-pixel text-base font-bold">🏮 店铺主线 · 月老庙传说</h2>
+          <span className="px-chip bg-white px-2 py-0.5 text-[11px] font-bold">
+            进度 {state.mainline.done.length}/{MAINLINE_TITLES.length}
+          </span>
+          {state.mainline.decor.length > 0 && (
+            <span className="text-[11px] font-bold text-[var(--dim)]">
+              已解锁：{state.mainline.decor.map((d) => MAINLINE_DECOR_NAMES[d] ?? d).join("、")}
+            </span>
+          )}
+        </div>
+        <ol className="mt-2 flex flex-wrap gap-1" aria-label="主线章节进度">
+          {MAINLINE_TITLES.map((ch) => {
+            const done = state.mainline.done.includes(ch.id);
+            const current = mainline?.id === ch.id;
+            return (
+              <li
+                key={ch.id}
+                className="border-2 border-[var(--ink)] px-1.5 py-1 text-[11px] font-bold"
+                style={{ background: done ? "#d8f3e8" : current ? "#fff6d9" : "#fff", opacity: done || current ? 1 : 0.55 }}
+              >
+                {done ? "✓ " : current ? "▶ " : "🔒 "}{ch.icon} {ch.title}
+              </li>
+            );
+          })}
+        </ol>
+        {mainline === null ? (
+          <p className="mt-2 text-sm font-bold">🌸 主线完结。老街的传说写完了，接下来每一对情侣，都是你续写的新章。</p>
+        ) : mainline.lockedHint ? (
+          <p className="mt-2 text-sm font-bold text-[var(--dim)]">
+            🔒 下一章「{mainline.title}」：{mainline.lockedHint}。常客剧情（阿珍 {state.story.azhen}/3 · 店猫 {state.story.cat}/3 · 老客户 {state.story.regular}/3）也并入主线，推进它们能提前开启章节。
+          </p>
+        ) : (
+          <div className="mt-2 border-2 border-[var(--gold)] bg-white/80 p-3">
+            <h3 className="font-pixel text-sm font-bold">{mainline.icon} {mainline.title}</h3>
+            <p className="mt-1 text-sm leading-relaxed">{mainline.text}</p>
+            <div className="mt-2 grid grid-cols-1 gap-1.5 min-[560px]:grid-cols-2" role="group" aria-label="主线抉择">
+              {mainline.choices.map((ch, i) => (
+                <button
+                  key={ch.label}
+                  type="button"
+                  className="px-btn px-2.5 py-2 text-left text-sm leading-tight"
+                  style={{ background: i === 0 ? "#ffe3ec" : "#fff" }}
+                  disabled={busy || coins < ch.cost}
+                  onClick={() => onResolveMainline(i)}
+                  aria-label={`主线抉择：${ch.label}，${ch.desc}${coins < ch.cost ? "，金币不够" : ""}`}
+                >
+                  <span className="block font-bold">{ch.label}</span>
+                  <span className="block text-[11px] font-bold text-[var(--dim)]">{coins < ch.cost ? `金币不够（需 ${ch.cost}）· ` : ""}{ch.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Relationship graph */}
+      <section aria-label="姻缘图谱" className="px-panel p-3" style={{ background: "linear-gradient(180deg,#fffafd,#fdf0f3)" }}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-pixel text-base font-bold">🕸️ 姻缘图谱</h2>
+          <span className="px-chip bg-white px-2 py-0.5 text-[11px] font-bold">
+            {nodes.length} 人 · {edges.length} 条关系
+          </span>
+          <span className="text-[11px] font-bold text-[var(--dim)]">点节点看小传 · 粉线情侣 · 绿线铁子 · 金线二代</span>
+        </div>
+        {shownNodes.length === 0 ? (
+          <p className="mt-2 text-sm font-bold text-[var(--dim)]">图谱还空着，客户进店后这里会长出关系网。</p>
+        ) : (
+          <>
+            <svg
+              viewBox="0 0 400 320"
+              className="mt-2 w-full border-2 border-[var(--ink)] bg-white/70"
+              role="img"
+              aria-label={`姻缘图谱：${shownNodes.length}个节点，${edges.length}条关系线`}
+            >
+              {edges.map((e, i) => {
+                const pa = pos.get(e.a);
+                const pb = pos.get(e.b);
+                if (!pa || !pb) return null;
+                return (
+                  <line
+                    key={i}
+                    x1={pa.x}
+                    y1={pa.y}
+                    x2={pb.x}
+                    y2={pb.y}
+                    stroke={e.kind === "情侣" ? "#e75480" : e.kind === "铁子" ? "#3ec6a7" : "#ffb703"}
+                    strokeWidth={e.kind === "情侣" ? 2.5 : 1.8}
+                    strokeDasharray={e.kind === "二代" ? "5 4" : undefined}
+                    opacity={0.75}
+                  />
+                );
+              })}
+              <circle cx={200} cy={160} r={17} fill="#fff6d9" stroke="#8a5a2b" strokeWidth={2} />
+              <text x={200} y={157} textAnchor="middle" fontSize={13} aria-hidden>🏮</text>
+              <text x={200} y={171} textAnchor="middle" fontSize={8} fontWeight="bold" fill="#8a5a2b">介绍所</text>
+              {shownNodes.map((n) => {
+                const p = pos.get(n.name)!;
+                const isSel = selectedKey === n.key;
+                return (
+                  <g
+                    key={n.key}
+                    role="button"
+                    aria-label={`图谱节点${n.name}，${n.kind}，小传解锁${n.bioUnlocked}/3${n.bioRare ? "，稀有故事" : ""}`}
+                    tabIndex={0}
+                    onClick={() => setSelectedKey(isSel ? "" : n.key)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedKey(isSel ? "" : n.key);
+                      }
+                    }}
+                    style={{ cursor: "pointer" }}
+                  >
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={isSel ? 15 : 12}
+                      fill={n.bioRare ? "#ffd166" : n.gender === "女" ? "#ffd1e0" : "#c3d8e8"}
+                      stroke={isSel ? "#c43d68" : "#5a3a4a"}
+                      strokeWidth={isSel ? 3 : 1.8}
+                    />
+                    <text x={p.x} y={p.y + 4} textAnchor="middle" fontSize={11} fontWeight="bold" fill="#3a2430">
+                      {n.name.slice(-2)}
+                    </text>
+                    <text x={p.x} y={p.y + 24} textAnchor="middle" fontSize={8.5} fill="#7a5a6a">
+                      {n.name}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+            {nodes.length > shownNodes.length && (
+              <p className="mt-1 text-[11px] font-bold text-[var(--dim)]">图谱只画最近 {shownNodes.length} 人（共 {nodes.length} 人），其余在收集册里。</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="图谱节点列表">
+              {shownNodes.map((n) => (
+                <button
+                  key={n.key}
+                  type="button"
+                  aria-pressed={selectedKey === n.key}
+                  className="px-btn px-1.5 py-1 text-[11px]"
+                  style={{ background: selectedKey === n.key ? "#ffe3ec" : "#fff" }}
+                  onClick={() => setSelectedKey(selectedKey === n.key ? "" : n.key)}
+                  aria-label={`查看${n.name}的小传，${n.kind}`}
+                >
+                  {n.bioRare ? "✨" : ""}{n.name} · {n.kind} · 📖{n.bioUnlocked}/3
+                </button>
+              ))}
+            </div>
+            {selectedNode && (
+              <article className="anim-pop mt-2 border-2 border-[var(--ink)] bg-white p-3" aria-label={`${selectedNode.name}的小传`}>
+                <div className="flex items-start gap-2">
+                  {selectedNode.appearance && (
+                    <span className={`avatar-frame ${selectedNode.gender === "男" ? "avatar-frame-m" : ""} shrink-0 px-1 pt-1`}>
+                      <PixelAvatar appearance={selectedNode.appearance} size={72} variant="bust" label={selectedNode.name} gender={selectedNode.gender as "男" | "女"} age={selectedNode.age} />
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="font-pixel font-bold">
+                      {selectedNode.name}
+                      <span className="ml-1 text-xs font-normal text-[var(--dim)]">
+                        {selectedNode.gender} · {selectedNode.age}岁 · {selectedNode.job} · {selectedNode.kind}
+                      </span>
+                      {selectedNode.bioRare && <span className="px-chip ml-1 bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-bold">✨ 稀有故事</span>}
+                    </h3>
+                    <p className="text-xs font-bold text-[var(--pink-dark)]">《{selectedNode.bioTitle}》· 已解锁 {selectedNode.bioUnlocked}/3 章</p>
+                    <p className="text-[11px] font-bold text-[var(--dim)]">{selectedNode.note}</p>
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-col gap-1.5 text-sm leading-relaxed">
+                  <p><b>📜 来历章：</b>{selectedNode.bioOrigin}</p>
+                  {selectedNode.bioUnlocked >= 2 ? (
+                    <p><b>🪢 心结章：</b>{selectedNode.bioKnot}</p>
+                  ) : (
+                    <p className="font-bold text-[var(--dim)]">🔒 心结章未解锁——在店里听 TA 的故事或聊雷区真心话解锁。</p>
+                  )}
+                  {selectedNode.bioUnlocked >= 3 ? (
+                    <p><b>🌟 愿望章：</b>{selectedNode.bioWish}</p>
+                  ) : (
+                    <p className="font-bold text-[var(--dim)]">🔒 愿望章未解锁——信任到 70 或撮合成功后解锁。</p>
+                  )}
+                </div>
+              </article>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* Collection book */}
+      <section aria-label="故事收集册" className="px-panel p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-pixel text-base font-bold">📚 故事收集册</h2>
+          <span className="px-chip bg-[#fff6d9] px-2 py-0.5 text-[11px] font-bold">完成度 {completion}%</span>
+          <span className="text-[11px] font-bold text-[var(--dim)]">
+            小传 {book.length} 人（{chaptersGot}/{chaptersTotal} 章，稀有 {book.filter((b) => b.rare).length}）· 主线 {state.mainline.done.length}/{MAINLINE_TITLES.length} · 结局 {endingsGot}/{ENDING_DEFS.length}
+          </span>
+        </div>
+        <div className="mt-2 h-3 overflow-hidden rounded-full border-[1.5px] border-[var(--ink)] bg-white" role="img" aria-label={`故事收集完成度${completion}%`}>
+          <div className="px-bar h-full bg-[var(--pink)] transition-[width] duration-500" style={{ width: `${completion}%` }} />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="结局图鉴">
+          {ENDING_DEFS.map((e) => {
+            const got = state.storyBook.endings.includes(e.id);
+            return (
+              <span
+                key={e.id}
+                className="border-2 border-[var(--ink)] px-2 py-1 text-[11px] font-bold"
+                style={{ background: got ? "#fff6d9" : "#fff", opacity: got ? 1 : 0.5 }}
+                title={e.hint}
+              >
+                {got ? e.icon : "🔒"} {e.label}
+              </span>
+            );
+          })}
+        </div>
+        {book.length === 0 ? (
+          <p className="mt-2 text-sm font-bold text-[var(--dim)]">收集册还空着。去店里听客户的故事，三章集齐就收进这里。</p>
+        ) : (
+          <>
+            <ul className="mt-2 grid grid-cols-1 gap-1.5 min-[560px]:grid-cols-2">
+              {book.slice(0, bookShown).map((b) => (
+                <li key={b.name} className="border-2 border-[var(--ink)] bg-white px-2.5 py-2 text-sm" style={b.rare ? { background: "linear-gradient(180deg,#fff8ec,#ffeec9)" } : undefined}>
+                  <p className="font-bold">
+                    {b.rare ? "✨ " : "📖 "}{b.name}《{b.title}》
+                    <span className="ml-1 text-[11px] font-bold text-[var(--dim)]">{b.unlocked}/3 章{b.rare ? " · 稀有" : ""}</span>
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--dim)]">
+                    {b.unlocked >= 3 ? b.wish : b.unlocked >= 2 ? b.knot : b.origin}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            {book.length > bookShown && (
+              <button type="button" className="px-btn mt-2 w-full bg-white px-3 py-1.5 text-sm" onClick={() => setBookShown((n) => n + 12)}>
+                显示更多小传（还有 {book.length - bookShown} 人）
+              </button>
+            )}
+          </>
+        )}
+        <p className="mt-2 text-[11px] font-bold text-[var(--dim)]">
+          已听故事 {state.stats.storiesHeard} 章 · 解开心结 {state.stats.knotsResolved} 个 · 情侣章节 {state.stats.coupleChapters} 次 · 主线章节 {state.stats.mainlineChapters} 章。换一局，遇见的人和故事都不一样。
+        </p>
+      </section>
+    </div>
+  );
+}
+
 function CouplesTab({
   state,
   busy,
@@ -5962,6 +6554,7 @@ function CouplesTab({
   onCare,
   onReadLetter,
   onBless,
+  onResolveChapter,
 }: {
   state: GameState;
   busy: boolean;
@@ -5973,6 +6566,7 @@ function CouplesTab({
   onCare: (id: string, kind: "gift" | "date") => void;
   onReadLetter: (id: string) => void;
   onBless: (id: string) => void;
+  onResolveChapter: (id: string, choiceIndex: number) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "due" | "active" | "done">("all");
   const [query, setQuery] = useState("");
@@ -6173,7 +6767,9 @@ function CouplesTab({
                 onClick={onClaimAll}
                 aria-label={`一键领取全部${dueTotal}对到期回访，占2个时段`}
               >
-                {slotsLeft < 2 ? "🌙 时段不够，明天再领" : `⚡ 一键领取全部回访（${dueTotal} 对 · 2 时段）`}
+                {slotsLeft < 2
+                  ? "🌙 时段不够，明天再领"
+                  : `⚡ 一键领取回访（${dueTotal} 对 · 2 时段${state.couples.some((c) => c.pendingChapter) ? "，故事章节需先抉择" : ""}）`}
               </button>
             )}
           </div>
@@ -6202,6 +6798,7 @@ function CouplesTab({
                 coins={state.coins}
                 onClaim={() => onClaim(couple.id)}
                 onCare={(kind) => onCare(couple.id, kind)}
+                onResolveChapter={(choiceIndex) => onResolveChapter(couple.id, choiceIndex)}
               />
             ))}
             {shownCouples.length > shownCount && (
@@ -6373,6 +6970,7 @@ function CoupleCard({
   coins,
   onClaim,
   onCare,
+  onResolveChapter,
 }: {
   couple: Couple;
   day: number;
@@ -6381,6 +6979,7 @@ function CoupleCard({
   coins: number;
   onClaim: () => void;
   onCare: (kind: "gift" | "date") => void;
+  onResolveChapter: (choiceIndex: number) => void;
 }) {
   const dueDay = couple.stage < 3 ? couple.matchedDay + (FOLLOWUP_DAYS[couple.stage] ?? 9999) : null;
   const due = dueDay !== null && day >= dueDay;
@@ -6454,18 +7053,43 @@ function CoupleCard({
           />
         </div>
       )}
+      {couple.pendingChapter && (
+        <div className="mt-3 border-2 border-[#9a86c8] bg-[#f3f0ff] p-2.5">
+          <p className="text-sm font-bold">📖 故事章节 · {couple.pendingChapter.title}</p>
+          <p className="mt-0.5 text-sm leading-relaxed">{couple.pendingChapter.text}</p>
+          <p className="mt-0.5 text-[11px] font-bold text-[var(--dim)]">先抉择，再领{FOLLOWUP_LABELS[couple.pendingChapter.stage] ?? "回访"}结算——羁绊高低会影响结婚/生子/分手走向。</p>
+          <div className="mt-1.5 flex flex-col gap-1" role="group" aria-label={`${couple.a.name}和${couple.b.name}的故事抉择`}>
+            {couple.pendingChapter.choices.map((ch, i) => (
+              <button
+                key={ch.label}
+                type="button"
+                className="px-btn px-2.5 py-1.5 text-left text-xs leading-tight"
+                style={{ background: i === 0 ? "#ffe3ec" : i === 1 ? "#fff6d9" : "#fff" }}
+                disabled={busy || coins < ch.cost}
+                onClick={() => onResolveChapter(i)}
+                aria-label={`故事抉择：${ch.label}，${ch.desc}${coins < ch.cost ? "，金币不够" : ""}`}
+              >
+                <span className="block font-bold">{ch.label}</span>
+                <span className="block text-[10px] font-bold text-[var(--dim)]">{coins < ch.cost ? `金币不够（需 ${ch.cost}）· ` : ""}{ch.desc}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {dueDay !== null &&
         (due ? (
           <button
             type="button"
             className="px-btn mt-3 w-full bg-[var(--gold)] px-3 py-2.5 text-sm"
-            disabled={busy || slotsLeft < 1}
+            disabled={busy || slotsLeft < 1 || !!couple.pendingChapter}
             onClick={onClaim}
-            aria-label={`领取${couple.a.name}和${couple.b.name}的${FOLLOWUP_LABELS[couple.stage]}，占1个时段`}
+            aria-label={couple.pendingChapter ? `先做${couple.a.name}和${couple.b.name}的故事抉择，再领回访` : `领取${couple.a.name}和${couple.b.name}的${FOLLOWUP_LABELS[couple.stage]}，占1个时段`}
           >
-            {slotsLeft < 1
-              ? "🌙 今天时段用完了，明天再回访"
-              : `💌 ${FOLLOWUP_LABELS[couple.stage]}到了，点开看看他们怎么样了（1 时段）`}
+            {couple.pendingChapter
+              ? "📖 先做上面的故事抉择，再领回访结算"
+              : slotsLeft < 1
+                ? "🌙 今天时段用完了，明天再回访"
+                : `💌 ${FOLLOWUP_LABELS[couple.stage]}到了，点开看看他们怎么样了（1 时段）`}
           </button>
         ) : (
           <p className="mt-2 text-center text-xs font-bold text-[var(--dim)]">
@@ -6532,6 +7156,20 @@ function CoupleCard({
         </ul>
       )}
 
+      {couple.storyNodes.length > 0 && (
+        <div className="mt-3 border-t-2 border-dashed border-[#9a86c8]/50 pt-2">
+          <p className="text-[11px] font-bold text-[var(--dim)]">📖 他们的故事（{couple.storyNodes.length} 个节点）</p>
+          <ol className="mt-1 flex flex-col gap-1">
+            {couple.storyNodes.map((node, i) => (
+              <li key={i} className="border-l-4 border-[#9a86c8] bg-white/60 px-2 py-1 text-[11px] leading-relaxed">
+                <b>{node.label}</b>
+                <span className="text-[var(--dim)]">（第{node.day}天）</span> {node.text}
+                {node.choice && <span className="font-bold text-[#6b4fa1]"> 你的选择：{node.choice}</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       <ul className="mt-3 flex flex-col gap-1.5 border-t-2 border-dashed border-[var(--ink)]/30 pt-2">
         {couple.history.map((h, i) => (
           <li key={i} className="text-xs leading-relaxed">
@@ -6599,6 +7237,11 @@ function achievementsOf(state: GameState): Achievement[] {
     { label: "姻缘墙满格", done: state.couples.length + state.letters.length >= 30, hint: "姻缘墙集齐 30 件合影与信件", cur: state.couples.length + state.letters.length, target: 30 },
     { label: "周年守护者", done: s.blessings >= 3, hint: "祝福 3 次情侣周年纪念日", cur: s.blessings, target: 3 },
     { label: "常客知己", done: s.storyChoices >= 9, hint: "完成阿珍、店猫、老客户三条剧情线", cur: s.storyChoices, target: 9 },
+    { label: "听故事的人", done: s.storiesHeard >= 10, hint: "听完 10 章客户小传", cur: s.storiesHeard, target: 10 },
+    { label: "解铃人", done: s.knotsResolved >= 5, hint: "帮客户解开 5 个心结", cur: s.knotsResolved, target: 5 },
+    { label: "故事见证者", done: s.coupleChapters >= 6, hint: "完成 6 次情侣故事抉择", cur: s.coupleChapters, target: 6 },
+    { label: "老街传说", done: state.mainline.done.length >= 6, hint: "完成店铺主线全部六章", cur: state.mainline.done.length, target: 6 },
+    { label: "稀有收藏家", done: state.storyBook.bios.filter((b) => b.rare && b.unlocked >= 3).length >= 3, hint: "集齐 3 人的稀有故事三章", cur: state.storyBook.bios.filter((b) => b.rare && b.unlocked >= 3).length, target: 3 },
     // Easter-egg achievements stay hidden until the egg is discovered.
     ...(state.buddyDiscovered
       ? [
@@ -6653,6 +7296,10 @@ function LogTab({ state }: { state: GameState }) {
     ["剧情进度", `${s.storyChoices}/9`],
     ["离线招客", fmt(s.offlineEarned)],
     ["周期目标", fmt(s.periodClaims)],
+    ["听故事", fmt(s.storiesHeard)],
+    ["解心结", fmt(s.knotsResolved)],
+    ["情侣章节", fmt(s.coupleChapters)],
+    ["主线章节", `${state.mainline.done.length}/6`],
   ];
   return (
     <section aria-label="记录与成就" className="flex flex-col gap-3">

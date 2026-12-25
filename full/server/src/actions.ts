@@ -9,6 +9,10 @@ import {
   claimPeriodGoal,
   claimStreakMilestone,
   drawSign,
+  hearStory,
+  resolveKnot,
+  resolveCoupleChapter,
+  resolveMainline,
   processTodos,
   readLetter,
   resolveStory,
@@ -434,6 +438,48 @@ export const Actions = {
     response: envelopeSchema,
     async handler(ctx, args) {
       return mutate(ctx, (state) => ackRetention(state, args.kind));
+    },
+  }),
+
+  hearStory: defineAction({
+    description: "听一位客户的小传下一章（占1时段）：心结章解释雷区来历（敏感章信任-3、否则+4，耐心-1），愿望章需信任≥70或撮合成功解锁，解锁后心仪场子/话题有约会加成、劝说更容易。",
+    request: z.object({ clientId: z.string().min(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => hearStory(state, args.clientId));
+    },
+  }),
+
+  resolveKnot: defineAction({
+    description: "处理一位客户的专属心结事件（前任阴影/家庭催婚/异地抉择/事业低谷/照护父母，需先解锁心结章）：陪解或体谅解锁隐藏加成（介绍成功率+4%）与专属台词，不管则信任耐心受损且成功率-3%。",
+    request: z.object({
+      clientId: z.string().min(1),
+      choiceIndex: z.number().int().min(0).max(2),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => resolveKnot(state, args.clientId, args.choiceIndex));
+    },
+  }),
+
+  resolveCoupleChapter: defineAction({
+    description: "做一对情侣回访前的故事抉择（满月第一次吵架/半年见家长或异地/一年求婚或平淡期等），选择改变羁绊并影响回访结局走向，节点记进相册信件。",
+    request: z.object({
+      coupleId: z.string().min(1),
+      choiceIndex: z.number().int().min(0).max(2),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => resolveCoupleChapter(state, args.coupleId, args.choiceIndex));
+    },
+  }),
+
+  resolveMainline: defineAction({
+    description: "推进店铺主线章节（姻缘墙来历/老街改造/竞对阿珍/店猫庙会/月老庙大典/街区新章），抉择影响口碑、客流与装饰，常客剧情并入主线。",
+    request: z.object({ choiceIndex: z.number().int().min(0).max(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => resolveMainline(state, args.choiceIndex));
     },
   }),
 
