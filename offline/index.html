@@ -92,6 +92,16 @@ header.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom
 .goalpick b{font-size:15px;display:block;margin-bottom:4px}
 .goalpick span{font-size:13px;color:var(--dim);display:block;line-height:1.5}
 .goalpick .reward{color:var(--gold);font-weight:800;margin-top:6px}
+.fortune-pick{border-color:#e8b34b;background:linear-gradient(180deg,#fff7e6,var(--card2))}
+.fortune-pick .ic{font-size:22px;display:block;margin-bottom:2px}
+.preview-tags{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.album{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+.album-card{border:1px solid var(--line);background:var(--card2);border-radius:13px;padding:10px;text-align:center}
+.album-card .phs{display:flex;justify-content:center;margin-bottom:6px}
+.album-card .phs img{width:54px;height:54px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid #fff;background:#f3e2d3}
+.album-card .phs img+img{margin-left:-14px}
+.letter{border:1px solid var(--line);background:#fffdf6;border-radius:13px;padding:10px 12px;margin-bottom:9px}
+.letter p{margin:5px 0 0;color:var(--dim);font-size:13px;line-height:1.6}
 /* ---------- scene ---------- */
 #sceneWrap{margin-bottom:12px}
 #scene{position:relative;height:300px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);
@@ -350,6 +360,21 @@ var STAFF_JOBS = [
   {id:"tout",name:"拉客",desc:"明日多来一位新客"}
 ];
 var FOLLOWUPS = [{days:30,label:"满月"},{days:180,label:"半年"},{days:365,label:"一年"}];
+var FORTUNES = [
+  {id:"red",icon:"🧧",name:"红线签",desc:"今日介绍成功率 +8%",reward:"牵线更稳"},
+  {id:"wealth",icon:"🪙",name:"财运签",desc:"今日介绍费 +25%",reward:"日进斗金"},
+  {id:"people",icon:"🍵",name:"人缘签",desc:"全店耐心 +10、信任 +8",reward:"立刻生效"}
+];
+var STREAK_MILESTONES = [
+  {days:3,reward:100},{days:7,reward:250},{days:14,reward:500},
+  {days:30,reward:1200},{days:60,reward:3000},{days:100,reward:6000}
+];
+var LETTER_TEMPLATES = [
+  "谢谢红娘牵线，我们聊得特别投缘，这份喜糖请收下！",
+  "多亏您眼光毒，一眼就看出我们合拍，改天请您喝喜酒。",
+  "从见面那天起就觉得对了，感谢介绍所，祝生意兴隆！",
+  "您帮我们跨过了最难的第一步，剩下的路我们一起走。"
+];
 
 /* ---------- 状态 ---------- */
 var S = null;            /* 游戏状态（存档） */
@@ -396,12 +421,15 @@ function newGame(){
     clients:[], couples:[], buddies:[], commissions:[], staff:[],
     goal:null, goalChoices:[], skillCd:{}, buffs:{talk:false,yuelaoDay:0},
     buddyDiscovered:false, catPets:0, log:[],
+    fortune:null, streak:0, streakClaimed:[], combo:0, bestCombo:0,
+    letters:[], preview:null, carryArrivals:null, actedToday:false,
     stats:{matches:0,fails:0,buddies:0,earned:0,chats:0}
   };
   for(var i=0;i<3;i++){ S.clients.push(genClient("F")); S.clients.push(genClient("M")); }
   S.goalChoices = shuffle(GOAL_POOL).slice(0,3).map(function(g){return g.id;});
+  genPreview();
   maybeSpawnCommission(true);
-  addLog("小店开张啦！选两位客户，看看契合度，安排介绍吧。");
+  addLog("小店开张啦！先抽今日运势签、选每日目标，再选两位客户安排介绍吧。");
   save();
 }
 function save(){
@@ -419,6 +447,7 @@ function load(){
     S.staff=S.staff||[]; S.skillCd=S.skillCd||{}; S.buffs=S.buffs||{talk:false,yuelaoDay:0};
     S.log=S.log||[]; S.stats=S.stats||{matches:0,fails:0,buddies:0,earned:0,chats:0};
     S.goalChoices=S.goalChoices||[];
+    ensureRetention();
     S.clients.forEach(function(c){
       if(c.gender==="F"&&c.portrait==="f11"){
         var used=usedPortraits();
@@ -431,6 +460,70 @@ function load(){
 function addLog(text){
   S.log.unshift({day:S.day, text:text});
   if(S.log.length>80) S.log.length=80;
+}
+
+/* ---------- 留存包：运势 / 连营 / 连击 / 明日预告 / 收藏 ---------- */
+function markActed(){ S.actedToday=true; }
+function fortuneDef(id){ for(var i=0;i<FORTUNES.length;i++) if(FORTUNES[i].id===id) return FORTUNES[i]; return null; }
+function activeFortune(){ return (S.fortune&&S.fortune.day===S.day)?S.fortune.id:null; }
+function comboBonusNext(){ return Math.min(S.combo*20,100); }
+function addLetter(icon,title,body){
+  S.letters.unshift({id:uid("lt"),day:S.day,icon:icon,title:title,body:body});
+  if(S.letters.length>60) S.letters.length=60;
+}
+function genPreview(){
+  var tout=S.staff.filter(function(st){return st.job==="tout";}).length;
+  var room=Math.max(0,levelInfo().cap-S.clients.length);
+  var likelyLeave=S.clients.filter(function(c){return c.patience<=14;}).length;
+  var carry=S.carryArrivals||{count:0,vips:[]};
+  var fresh=Math.min(ri(2,3)+tout, room+likelyLeave+1);
+  var count=carry.count+fresh;
+  var vips=carry.vips.slice();
+  for(var i=0;i<fresh;i++) vips.push(Math.random()<0.06+S.rep/600);
+  S.carryArrivals=null;
+  S.preview={forDay:S.day+1,count:count,vips:vips};
+}
+function ensureRetention(){
+  if(!S.fortune||typeof S.fortune!=="object") S.fortune=null;
+  if(typeof S.streak!=="number"||!(S.streak>=0)) S.streak=0;
+  if(!Array.isArray(S.streakClaimed)) S.streakClaimed=[];
+  if(typeof S.combo!=="number"||!(S.combo>=0)) S.combo=0;
+  if(typeof S.bestCombo!=="number"||!(S.bestCombo>=0)) S.bestCombo=S.combo;
+  if(!Array.isArray(S.letters)) S.letters=[];
+  if(!S.carryArrivals||typeof S.carryArrivals!=="object") S.carryArrivals=null;
+  S.actedToday=!!S.actedToday;
+  /* 存档净化：导入的 JSON 可能带标记字符，渲染前统一剥离 */
+  var clean=function(v){ return typeof v==="string"?v.replace(/[<>"']/g,""):v; };
+  var cleanId=function(o){ if(!o.id||!/^[A-Za-z0-9_-]+$/.test(o.id)) o.id=uid("id"); };
+  S.clients.forEach(function(c){
+    cleanId(c); c.name=clean(c.name); c.job=clean(c.job);
+    c.personality=clean(c.personality); c.values=clean(c.values); c.truth=clean(c.truth);
+    if(Array.isArray(c.hobbies)) c.hobbies=c.hobbies.map(clean);
+    if(Array.isArray(c.tags)) c.tags=c.tags.map(clean);
+    if(c.dealbreaker) c.dealbreaker.label=clean(c.dealbreaker.label);
+    if(!PORTRAITS[c.portrait]) c.portrait=c.gender==="M"?"m01":"f01";
+  });
+  S.couples.concat(S.buddies).forEach(function(cp){
+    cleanId(cp); cp.aName=clean(cp.aName); cp.bName=clean(cp.bName); cp.label=clean(cp.label);
+    if(!PORTRAITS[cp.aPortrait]) cp.aPortrait="f01";
+    if(!PORTRAITS[cp.bPortrait]) cp.bPortrait="m01";
+  });
+  S.commissions.forEach(function(cm){ cleanId(cm); cm.clientName=clean(cm.clientName); });
+  S.staff.forEach(function(st){ cleanId(st); st.name=clean(st.name); });
+  S.letters.forEach(function(lt){ cleanId(lt); lt.icon=clean(lt.icon); lt.title=clean(lt.title); lt.body=clean(lt.body); });
+  S.log.forEach(function(l){ l.text=clean(l.text); });
+  if(!S.preview||S.preview.forDay!==S.day+1||typeof S.preview.count!=="number") genPreview();
+}
+function pickFortune(id){
+  if(activeFortune()){ toast("今日运势签已抽，明天再抽新签"); return; }
+  var f=fortuneDef(id); if(!f) return;
+  S.fortune={day:S.day,id:id};
+  if(id==="people") S.clients.forEach(function(c){
+    c.patience=clamp(c.patience+10,0,100); c.trust=clamp(c.trust+8,0,100);
+  });
+  addLog("抽中"+f.name+"："+f.desc+"。");
+  beep("good"); save(); render();
+  toast(f.icon+" "+f.name+"："+f.desc);
 }
 
 /* ---------- 契合计算（六维） ---------- */
@@ -511,6 +604,7 @@ function successRate(p,venue,topic){
   var rate = 12 + compat*0.68 + venueBonus(venue,p.a,p.b) + topicBonus(topic,p);
   rate += (p.a.trust+p.b.trust-100)*0.12;
   if(S.buffs.talk) rate+=12;
+  if(activeFortune()==="red") rate+=8;
   if(p.a.wingman||p.b.wingman) rate+=10;
   if(p.a.memoryDim||p.b.memoryDim) rate-=4;
   if(p.hardBlock) rate=Math.min(rate,6);
@@ -519,6 +613,7 @@ function successRate(p,venue,topic){
 function matchFee(p){
   var base = 60 + p.compat*0.9;
   if(p.a.vip||p.b.vip) base*=1.8;
+  if(activeFortune()==="wealth") base*=1.25;
   return Math.round(base*levelInfo().feeMul);
 }
 
@@ -615,6 +710,7 @@ function chatClient(id){
   if(S.slots<=0){ toast("今天的接待时段用完啦，推进到明天吧"); return; }
   var key=nextHidden(c);
   if(!key){ toast(c.name+"的底细已经全摸清了"); return; }
+  markActed();
   S.slots--; c.revealed[key]=true; c.trust=clamp(c.trust+5,0,100); S.stats.chats++;
   goalProgress("chat",1);
   beep("click"); save(); render();
@@ -646,6 +742,7 @@ function useSkill(id){
     UI.armedSkill=id; toast("👁️ 点一位客户，看穿他/她的全部底细");
     render(); return;
   }
+  markActed();
   S.slots--; S.skillCd[id]=S.day+sk.cd;
   if(id==="talk"){ S.buffs.talk=true; toast("🗣️ 金牌话术已备好：下一次介绍成功率 +12%"); }
   if(id==="yuelao"){ S.buffs.yuelaoDay=S.day; toast("🧵 月老显灵！今日所有介绍契合 +8"); }
@@ -657,6 +754,7 @@ function useSkill(id){
 }
 function applyEye(id){
   var c=clientById(id); if(!c) return;
+  markActed();
   var sk=SKILLS[0];
   S.slots--; S.skillCd.eye=S.day+sk.cd; UI.armedSkill=null;
   REVEAL_ORDER.forEach(function(k){c.revealed[k]=true;});
@@ -674,6 +772,7 @@ function doMatch(){
   var venue=VENUES.filter(function(v){return v.id===UI.venue;})[0]||VENUES[0];
   if(S.slots<=0){ toast("今天的时段用完啦，明天再约"); return; }
   var p=pairInfo(a,b);
+  markActed();
   S.slots--; S.coins-=venue.cost;
   if(p.sameSex){ doBuddy(p,venue); return; }
   var rate=successRate(p,venue,UI.topic);
@@ -683,29 +782,34 @@ function doMatch(){
   if(roll<rate){
     /* 成功 */
     var fee=matchFee(p);
-    S.coins+=fee; S.stats.matches++; S.stats.earned+=fee;
+    S.combo=(S.combo||0)+1;
+    if(S.combo>S.bestCombo) S.bestCombo=S.combo;
+    var comboBonus=S.combo>=2?Math.min((S.combo-1)*20,100):0;
+    S.coins+=fee+comboBonus; S.stats.matches++; S.stats.earned+=fee+comboBonus;
     var repGain=p.compat>=80?6:p.compat>=65?4:2;
     S.rep=clamp(S.rep+repGain,0,100);
-    goalProgress("match",1); goalProgress("earn",fee); goalProgress("rep",repGain);
+    goalProgress("match",1); goalProgress("earn",fee+comboBonus); goalProgress("rep",repGain);
     S.couples.unshift({
       id:uid("cp"), aName:a.name,bName:b.name,aPortrait:a.portrait,bPortrait:b.portrait,
       compat:p.compat, bond:clamp(p.compat-10,30,95), sinceDay:S.day,
       followups:FOLLOWUPS.map(function(f){return {days:f.days,label:f.label,done:false};}),
       broken:false, quarrelDay:0
     });
+    addLetter("💌",a.name+" ❤ "+b.name+" 的感谢信",pick(LETTER_TEMPLATES));
     settleCommissions([a.id,b.id],p.compat);
     S.clients=S.clients.filter(function(c){return c.id!==a.id&&c.id!==b.id;});
     UI.selected=[];
-    addLog("🎉 "+a.name+" ❤ "+b.name+" 在"+venue.name+"看对眼了！介绍费 +"+fee+"，口碑 +"+repGain+"。");
+    addLog("🎉 "+a.name+" ❤ "+b.name+" 在"+venue.name+"看对眼了！介绍费 +"+fee+(comboBonus?"，⚡连击 ×"+S.combo+" 奖励 +"+comboBonus:"")+"，口碑 +"+repGain+"。收到一封感谢信 💌");
     beep("good"); confetti();
     save(); render();
     showModal({
       icon:"💘", title:"牵线成功！", portraits:[a.portrait,b.portrait],
-      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 在"+venue.name+"聊得火热，当场互加了联系方式！<br>契合度 <b>"+p.compat+"</b> · 介绍费 <b>+"+fee+" 金币</b> · 口碑 +"+repGain+"<br><span class='muted'>已记入情侣档案，满月/半年/一年记得回访领红包。</span>",
+      body:"<b>"+esc(a.name)+"</b> 和 <b>"+esc(b.name)+"</b> 在"+venue.name+"聊得火热，当场互加了联系方式！<br>契合度 <b>"+p.compat+"</b> · 介绍费 <b>+"+fee+" 金币</b> · 口碑 +"+repGain+(comboBonus?"<br>⚡ <b>连击 ×"+S.combo+"</b>，连击奖励 <b>+"+comboBonus+" 金币</b>（封顶 +100，失败中断）":"")+"<br><span class='muted'>已记入情侣相册，感谢信已收藏；满月/半年/一年记得回访领红包。</span>",
       buttons:[{label:"太好了，继续营业",primary:true}]
     });
   } else {
     /* 失败 */
+    var lostCombo=S.combo||0; S.combo=0;
     S.stats.fails++;
     var worstDim="personality", worstVal=999;
     Object.keys(DIM_LABELS).forEach(function(k){ if(p.dims[k]<worstVal){worstVal=p.dims[k];worstDim=k;} });
@@ -720,7 +824,7 @@ function doMatch(){
     var reason=p.hardBlock
       ? "踩雷了："+p.hardBlock.who.name+"的雷区——"+p.hardBlock.db.label+"。"
       : "聊下来卡在「"+DIM_LABELS[worstDim]+"」上，气氛有点冷。";
-    addLog("💔 "+a.name+" × "+b.name+" 没成。"+reason+"口碑 -"+repLoss+"。");
+    addLog("💔 "+a.name+" × "+b.name+" 没成。"+reason+"口碑 -"+repLoss+(lostCombo>=2?"，⚡连击 ×"+lostCombo+" 中断":"")+"。");
     beep("bad");
     save(); render();
     showModal({
@@ -765,6 +869,7 @@ function doBuddy(p,venue){
       followups:FOLLOWUPS.map(function(f){return {days:f.days,label:f.label,done:false};})
     });
     UI.selected=[];
+    addLetter("🍻",a.name+" 🍻 "+b.name+" 的结拜帖","义结金兰！以后店里有事招呼一声，介绍对象也先紧着我们店。");
     addLog("🍻 "+a.name+" 与 "+b.name+" 义气契合 "+p.yiqi+"，结拜为"+label+"！茶水费 +"+fee+"。");
     beep("good"); confetti();
     save(); render();
@@ -840,9 +945,10 @@ function claimFollowup(kind,cpId,idx){
       else { var refund=Math.min(Math.max(S.coins,0),ri(100,200)); S.coins-=refund; S.rep=clamp(S.rep-5,0,100); cp.broken=true; icon="💔"; title="一年回访 · 分开了"; body=cp.aName+"和"+cp.bName+"最终还是分开了，退还部分介绍费 "+refund+" 金币，口碑 -5。"; }
     }
   }
-  addLog(title+"："+cp.aName+" ❤ "+cp.bName+"。");
+  addLetter(icon,title,body);
+  addLog(title+"："+cp.aName+" ❤ "+cp.bName+"。已收藏到感谢信 💌");
   beep("good"); save(); render();
-  showModal({icon:icon,title:title,portraits:[cp.aPortrait,cp.bPortrait],body:body,buttons:[{label:"收下祝福",primary:true}]});
+  showModal({icon:icon,title:title,portraits:[cp.aPortrait,cp.bPortrait],body:body+"<br><span class='muted'>这封回访信已收藏到档案页「感谢信」。</span>",buttons:[{label:"收下祝福",primary:true}]});
 }
 function claimAllFollowups(){
   var due=dueFollowups(S.couples).concat(dueFollowups(S.buddies).map(function(d){d.kind="buddy";return d;}));
@@ -859,6 +965,7 @@ function claimAllFollowups(){
       if(d.idx===2){ if(happy){S.coins+=450;S.rep=clamp(S.rep+8,0,100);} else {S.coins-=Math.min(Math.max(S.coins,0),150);S.rep=clamp(S.rep-5,0,100);cp.broken=true;} }
     }
   });
+  addLetter("🎁","回访信 ×"+due.length,names.join("、")+"——大家的近况都记在这里啦。");
   addLog("一键回访 "+due.length+" 组："+names.join("、")+"。");
   beep("good"); confetti(); save(); render();
   showModal({icon:"🎁",title:"回访完成 ×"+due.length,
@@ -961,7 +1068,18 @@ function maybeEvent(){
 /* ---------- 推进一天 ---------- */
 function advanceDay(silent){
   var notes=[];
+  var operated=!!S.actedToday;
   S.day++;
+  S.fortune=null; S.actedToday=false;
+  if(operated){
+    S.streak=(S.streak||0)+1;
+    STREAK_MILESTONES.forEach(function(m){
+      if(S.streak>=m.days&&S.streakClaimed.indexOf(m.days)<0){
+        S.streakClaimed.push(m.days); S.coins+=m.reward;
+        notes.push("🔥 连营 "+m.days+" 天里程碑，奖励 +"+m.reward+" 金币");
+      }
+    });
+  }
   /* 员工指派结算（昨日的指派今日生效） */
   var extraSlots=0, extraGuest=0;
   S.staff.forEach(function(st){
@@ -994,16 +1112,22 @@ function advanceDay(silent){
   /* 新客入店 */
   var cap=levelInfo().cap;
   var arrivals=0;
-  var space=cap-S.clients.length; var want=Math.min(space, Math.max(ri(2,3),Math.ceil(space/2))+extraGuest);
+  var space=Math.max(0,cap-S.clients.length);
+  var plan=(S.preview&&S.preview.forDay===S.day)?S.preview:null;
+  var want=plan?Math.min(space,plan.count):Math.min(space, Math.max(ri(2,3),Math.ceil(space/2))+extraGuest);
   for(var i=0;i<want;i++){
     var males=S.clients.filter(function(c){return c.gender==="M";}).length;
     var females=S.clients.length-males;
     var g=males<females?"M":females<males?"F":(Math.random()<0.5?"F":"M");
-    var vip=Math.random()<0.06+S.rep/600;
+    var vip=plan?!!plan.vips[i]:(Math.random()<0.06+S.rep/600);
     S.clients.push(genClient(g,vip)); arrivals++;
     if(vip) notes.push("🌟 VIP 客户登门！");
   }
-  if(arrivals) notes.push("新客入店 ×"+arrivals);
+  if(arrivals) notes.push("新客入店 ×"+arrivals+"（明日预告兑现）");
+  if(plan&&plan.count>arrivals){
+    S.carryArrivals={count:plan.count-arrivals,vips:plan.vips.slice(arrivals)};
+    notes.push("店里满员，"+(plan.count-arrivals)+" 位新客顺延到明天");
+  }
   /* 委托过期与新委托 */
   S.commissions.forEach(function(cm){
     if((cm.status==="offer"||cm.status==="active")&&S.day>cm.deadline){
@@ -1026,6 +1150,8 @@ function advanceDay(silent){
   S.buffs.talk=false;
   var due=dueFollowups(S.couples).length+dueFollowups(S.buddies).length;
   if(due) notes.push("🎁 有 "+due+" 组回访到期，去档案页领取");
+  genPreview();
+  notes.push("🔮 明日预告：新客 ×"+S.preview.count+(S.preview.vips.some(function(v){return v;})?"（含 VIP 🌟）":"")+"，记得抽运势签");
   addLog("第 "+S.day+" 天开店。"+notes.join("；"));
   save();
   if(!silent){
@@ -1114,6 +1240,7 @@ function todoCount(){
   n+=S.clients.filter(function(c){return c.patience<25;}).length;
   n+=S.commissions.filter(function(c){return c.status==="offer";}).length;
   if(!S.goal&&S.goalChoices.length) n++;
+  if(!activeFortune()) n++;
   return n;
 }
 function headerHTML(){
@@ -1126,6 +1253,8 @@ function headerHTML(){
     +'<div class="stat"><b class="'+(S.coins<0?"down":"")+'">🪙 '+S.coins+'</b><span>金币</span></div>'
     +'<div class="stat"><b>⭐ '+S.rep+'</b><span>口碑</span></div>'
     +'<div class="stat"><b>🕐 '+S.slots+'</b><span>今日时段</span></div>'
+    +'<div class="stat"><b>🔥 '+S.streak+' <span style="font-size:12px;color:var(--dim)">天</span></b><span>连续经营</span></div>'
+    +'<div class="stat"><b>⚡ ×'+S.combo+'</b><span>介绍连击</span></div>'
     +'</div>'
     +'<div class="modebar" role="group" aria-label="形态切换">'
     +[["mini","迷你条"],["side","侧边栏"],["wide","展开"]].map(function(m){
@@ -1134,6 +1263,40 @@ function headerHTML(){
     +"</div>"
     +'<button class="iconbtn" id="soundBtn" title="音效开关" aria-label="音效开关">'+(soundOn?"🔊":"🔇")+"</button>"
     +"</header>";
+}
+function fortuneHTML(){
+  var cur=activeFortune();
+  if(!cur){
+    return '<section class="card" style="margin-bottom:12px"><h2>🧧 今日运势 <span class="sub">抽一支签，三选一互斥，明天重抽 · 消耗时段经营计连营，断签不清零</span></h2><div class="goalchoices">'
+      +FORTUNES.map(function(f){
+        return '<button class="goalpick fortune-pick" data-fortune="'+f.id+'"><span class="ic">'+f.icon+'</span><b>'+f.name+'</b><span>'+f.desc+'</span><span class="reward">'+f.reward+'</span></button>';
+      }).join("")+"</div></section>";
+  }
+  var f=fortuneDef(cur);
+  var nextM=null;
+  STREAK_MILESTONES.forEach(function(m){ if(!nextM&&S.streakClaimed.indexOf(m.days)<0) nextM=m; });
+  return '<section class="card" style="margin-bottom:12px;padding:11px 14px"><div class="row"><b>'+f.icon+" 今日运势 · "+f.name+'</b><span class="muted">'+f.desc+'</span><span class="spacer"></span>'
+    +'<span class="tag gold">🔥 连营 '+S.streak+" 天</span>"
+    +(nextM?'<span class="tag">下一里程碑 '+nextM.days+" 天 · +"+nextM.reward+" 金币</span>":'<span class="tag sage">里程碑已集齐</span>')
+    +(S.combo>=1?'<span class="tag hot">⚡ 连击 ×'+S.combo+" · 下一对成功额外 +"+comboBonusNext()+"</span>":"")
+    +"</div></section>";
+}
+function previewHTML(){
+  if(!S.preview) return "";
+  var fu=0;
+  S.couples.concat(S.buddies).forEach(function(cp){
+    cp.followups.forEach(function(f){
+      if(!f.done&&(S.day+1-cp.sinceDay)>=f.days&&(S.day-cp.sinceDay)<f.days) fu++;
+    });
+  });
+  var urgent=S.clients.filter(function(c){return c.patience<32;});
+  var hasVip=S.preview.vips.some(function(v){return v;});
+  return '<section class="card" style="margin-bottom:12px;padding:11px 14px"><div class="preview-tags"><b>🔮 明日预告</b>'
+    +'<span class="tag gold">新客 ×'+S.preview.count+(hasVip?" · 含 VIP 🌟":"")+"</span>"
+    +(fu?'<span class="tag sage">🎁 回访到期 ×'+fu+"</span>":"")
+    +(urgent.length?'<span class="tag hot">⏳ '+urgent.slice(0,3).map(function(c){return esc(c.name);}).join("、")+"耐心预警，先安抚</span>":"")
+    +'<span class="muted">预告来客明日准时到店，店里满员则顺延</span>'
+    +"</div></section>";
 }
 function goalHTML(){
   if(!S.goal&&S.goalChoices.length){
@@ -1156,9 +1319,10 @@ function todoHTML(){
   var due=dueFollowups(S.couples).length+dueFollowups(S.buddies).length;
   if(due) items.push('<button data-jump="couples">🎁 '+due+" 组回访到期，去领取</button>");
   var urgent=S.clients.filter(function(c){return c.patience<25;});
-  if(urgent.length) items.push('<button data-jump="shop">⏳ '+urgent.map(function(c){return c.name;}).join("、")+"耐心告急</button>");
+  if(urgent.length) items.push('<button data-jump="shop">⏳ '+urgent.map(function(c){return esc(c.name);}).join("、")+"耐心告急</button>");
   var offers=S.commissions.filter(function(c){return c.status==="offer";});
   if(offers.length) items.push('<button data-jump="manage">📜 '+offers.length+" 个新委托待处理</button>");
+  if(!activeFortune()) items.push('<button data-jump="shop">🧧 今日运势签还没抽</button>');
   if(S.level<5&&S.coins>=LEVELS[S.level].cost) items.push('<button data-jump="manage">🏮 金币够升级「'+LEVELS[S.level].name+"」了</button>");
   if(!items.length) return "";
   return '<div id="todo" class="show"><b>待办：</b>'+items.join('<span class="muted">·</span>')+"</div>";
@@ -1265,6 +1429,9 @@ function pairPanelHTML(){
     +'<div class="row" style="margin:10px 0"><span class="tag '+(rate>=70?"sage":rate>=45?"gold":"hot")+'">成功率约 '+rate+"%</span>"
     +'<span class="tag gold">成功介绍费 +'+fee+" 金币</span>"
     +(S.buffs.talk?'<span class="tag hot">金牌话术 +12% 生效中</span>':"")
+    +(activeFortune()==="red"?'<span class="tag hot">🧧 红线签成功率 +8% 生效中</span>':"")
+    +(activeFortune()==="wealth"?'<span class="tag gold">🪙 财运签介绍费 +25% 生效中</span>':"")
+    +(S.combo>=1?'<span class="tag hot">⚡ 连击 ×'+S.combo+" · 成功额外 +"+comboBonusNext()+" 金币</span>":"")
     +"</div>"
     +'<button class="btn primary block" id="matchBtn" '+(S.slots<=0?"disabled":"")+">💘 安排介绍（"
     +((S.freeMatchFor===a.id||S.freeMatchFor===b.id)?"优先再约 · 不占时段":"1 时段")
@@ -1335,6 +1502,20 @@ function couplesTabHTML(){
       +"</div></div>";
   }).join("");
   html+="</section>";
+  if(S.couples.length){
+    html+='<section class="card" style="margin-top:12px"><h2>📸 情侣相册 <span class="sub">姻缘墙 · 已牵成 '+S.couples.length+' 对，越玩越满</span></h2><div class="album">'
+      +S.couples.slice(0,60).map(function(cp){
+        return '<div class="album-card"><div class="phs"><img src="'+PORTRAITS[cp.aPortrait]+'" alt=""><img src="'+PORTRAITS[cp.bPortrait]+'" alt=""></div>'
+          +"<b>"+esc(cp.aName)+" ❤ "+esc(cp.bName)+"</b>"
+          +'<div class="muted" style="font-size:12px;margin-top:3px">第 '+cp.sinceDay+" 天牵线 · 契合 "+cp.compat+(cp.broken?" · 已分开":"")+"</div></div>";
+      }).join("")+"</div></section>";
+  }
+  if(S.letters.length){
+    html+='<section class="card" style="margin-top:12px"><h2>💌 感谢信收藏 <span class="sub">共 '+S.letters.length+' 封 · 牵线成功和回访都会收到</span></h2>'
+      +S.letters.slice(0,20).map(function(lt){
+        return '<div class="letter"><b>'+esc(lt.icon)+" "+esc(lt.title)+'</b> <span class="muted">第 '+lt.day+" 天</span><p>"+esc(lt.body)+"</p></div>";
+      }).join("")+"</section>";
+  }
   if(S.buddies.length){
     html+='<section class="card" style="margin-top:12px"><h2>🍻 铁子档案 <span class="sub">义结金兰，回访有茶水费和牌匾</span></h2>'
       +S.buddies.map(function(cp){
@@ -1345,7 +1526,7 @@ function couplesTabHTML(){
           return '<span class="tag">'+f.label+" · 还差 "+(f.days-days)+" 天</span>";
         }).join("");
         return '<div class="couple"><div class="phs"><img src="'+PORTRAITS[cp.aPortrait]+'" alt=""><img src="'+PORTRAITS[cp.bPortrait]+'" alt=""></div>'
-          +'<div style="flex:1;min-width:0"><b>'+esc(cp.aName)+" 🍻 "+esc(cp.bName)+'</b> <span class="tag sage">'+cp.label+" · 义气 "+cp.yiqi+"</span>"
+          +'<div style="flex:1;min-width:0"><b>'+esc(cp.aName)+" 🍻 "+esc(cp.bName)+'</b> <span class="tag sage">'+esc(cp.label)+" · 义气 "+cp.yiqi+"</span>"
           +'<span class="muted"> · 结拜 '+days+' 天</span><div class="fu">'+fus+"</div></div></div>";
       }).join("")+"</section>";
   }
@@ -1400,7 +1581,10 @@ function manageTabHTML(){
     +'<span class="tag hot">翻车 '+S.stats.fails+" 次</span>"
     +'<span class="tag">铁子结拜 '+S.stats.buddies+" 对</span>"
     +'<span class="tag gold">累计介绍费 '+S.stats.earned+" 金币</span>"
-    +'<span class="tag">聊天打听 '+S.stats.chats+" 次</span></div>"
+    +'<span class="tag">聊天打听 '+S.stats.chats+" 次</span>"
+    +'<span class="tag gold">🔥 连营 '+S.streak+" 天</span>"
+    +'<span class="tag hot">⚡ 最高连击 ×'+S.bestCombo+"</span>"
+    +'<span class="tag sage">💌 感谢信 '+S.letters.length+" 封</span></div>"
     +'<h2 style="margin-top:16px">📖 营业日志</h2><div id="log">'
     +S.log.slice(0,30).map(function(l){return "<div><b>第"+l.day+"天</b> "+esc(l.text)+"</div>";}).join("")
     +"</div></section>";
@@ -1427,6 +1611,11 @@ function miniHTML(){
     +(g?("🎯 今日目标："+g.desc+(S.goal.claimed?"（已达成 ✓）":"（"+Math.min(S.goal.progress,g.target)+"/"+g.target+"）"))
        :"🎯 今日目标还没选，展开后三选一")
     +" · 店里 "+S.clients.length+" 位客户</p>"
+    +'<p class="muted" style="margin:0 0 8px">'
+    +(activeFortune()?("🧧 "+fortuneDef(activeFortune()).name+"生效中"):"🧧 今日运势签还没抽")
+    +" · 🔥 连营 "+S.streak+" 天 · ⚡ 连击 ×"+S.combo
+    +(S.preview?" · 🔮 明日新客 ×"+S.preview.count+(S.preview.vips.some(function(v){return v;})?"（含 VIP）":""):"")
+    +"</p>"
     +'<div class="row"><button class="btn small" id="miniCat">🐱 摸猫</button>'
     +'<button class="btn small gold" id="miniAdvance">🌅 推进一天</button>'
     +'<span class="spacer"></span>'
@@ -1438,7 +1627,7 @@ function render(){
   app.className="mode-"+UI.mode;
   var due=dueFollowups(S.couples).length+dueFollowups(S.buddies).length;
   var html=headerHTML()+'<div id="minibar">'+miniHTML()+'</div><div id="main">'
-    +todoHTML()+goalHTML()
+    +todoHTML()+fortuneHTML()+goalHTML()+previewHTML()
     +'<nav class="tabs">'
     +'<button data-tab="shop" class="'+(UI.tab==="shop"?"on":"")+'">🏮 店里</button>'
     +'<button data-tab="couples" class="'+(UI.tab==="couples"?"on":"")+'">💑 档案'+(due?' <span class="dot">'+due+"</span>":"")+"</button>"
@@ -1606,6 +1795,9 @@ function bindEvents(){
   document.querySelectorAll("[data-jump]").forEach(function(el){
     el.addEventListener("click",function(){ UI.tab=el.getAttribute("data-jump"); render(); window.scrollTo({top:0,behavior:"smooth"}); });
   });
+  document.querySelectorAll("[data-fortune]").forEach(function(el){
+    el.addEventListener("click",function(){ pickFortune(el.getAttribute("data-fortune")); });
+  });
   document.querySelectorAll("[data-goal]").forEach(function(el){
     el.addEventListener("click",function(){ pickGoal(el.getAttribute("data-goal")); });
   });
@@ -1717,6 +1909,7 @@ function importSave(file){
       S.staff=S.staff||[]; S.skillCd=S.skillCd||{}; S.buffs=S.buffs||{talk:false,yuelaoDay:0};
       S.log=S.log||[]; S.stats=S.stats||{matches:0,fails:0,buddies:0,earned:0,chats:0};
       S.goalChoices=S.goalChoices||[];
+      ensureRetention();
       UI.selected=[]; scenePos={};
       save(); render();
       toast("⬆️ 存档导入成功，欢迎回来（第 "+S.day+" 天）");
@@ -1744,7 +1937,7 @@ function importSave(file){
   window.addEventListener("resize",drawThread);
   if(S.day===1&&S.stats.matches===0&&S.stats.chats===0){
     setTimeout(function(){
-      toast("🏮 欢迎来到婚恋介绍所！先选今日目标，再选两位客户试试");
+      toast("🏮 欢迎来到婚恋介绍所！先抽运势签、选今日目标，再选两位客户试试");
     },400);
   }
 })();
