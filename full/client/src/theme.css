@@ -1012,3 +1012,24 @@ input:focus-visible,
     opacity: 0.35;
   }
 }
+
+/* Retention pack: coin fly-in on settlement, sign-card flip sheen. */
+.coin-fly {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid #a8730a;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd166 55%, #d9a441);
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.55), 0 3px 6px rgba(120,80,0,0.35);
+  animation: coin-fly 0.9s ease-out both;
+}
+@keyframes coin-fly {
+  0% { transform: translateY(26px) scale(0.6) rotate(0deg); opacity: 0; }
+  25% { opacity: 1; }
+  70% { transform: translateY(-34px) scale(1.05) rotate(160deg); opacity: 1; }
+  100% { transform: translateY(-52px) scale(0.85) rotate(220deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin-fly { animation: none; opacity: 0; }
+}

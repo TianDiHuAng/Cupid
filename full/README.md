@@ -18,9 +18,18 @@
   期间可送礼、安排约会、劝架干预结局
 - 彩蛋：同性高义气组合可结拜为铁哥们 / 铁姐们（不计入牵线成功），另有店面装修、
   公益捐赠等后期金币去处；存档自动保存，旧存档兼容
+- 留存包（2026-12-25）：开店抽每日运势签（三选一互斥加成）、连续经营天数与里程碑奖励
+  （断签不清零只暂停）、周目标 / 月目标三档奖励与红娘晋升称号（带被动加成）、
+  介绍成功连击奖励递增封顶、情侣相册合影卡与感谢信 / 喜帖收藏、周年纪念日祝福、
+  明日预告（VIP / 活动 / 回访到期）与离线收益（店猫招客，封顶）、常客剧情线
+  （阿珍 / 店猫 / 老客户分阶段解锁）、智能排序与一键处理待办、快捷键，
+  新系统随进度阶段解锁
 
-人物为扁平赛璐璐风 2D 动漫立绘（非写实）：18 位年轻女性 + 18 位年轻男性 +
-4 位成熟女性 + 4 位成熟男性，共 44 张，见 `client/src/assets/portraits/`。
+人物为扁平赛璐璐风 2D 动漫立绘（非写实）：17 位年轻女性 + 19 位年轻男性 +
+4 位成熟女性 + 4 位成熟男性，共 44 张；本快照以 base64 data URI 内嵌在
+`client/src/portraits-data*.ts`（原项目中为 `client/src/assets/portraits/` 下的 webp 文件，
+`avatar.tsx` 的 import 已相应改写）。其中 f11 是一张男性立绘，已从女性池划入男性池，
+旧存档会自动自愈换脸。
 
 ## 目录结构
 
@@ -33,11 +42,11 @@ full/
 │   └── src/
 │       ├── App.tsx         # 全部前端 UI 与场景动画
 │       ├── api.ts          # 类型化 RPC 客户端（类型来自 server/src/actions.ts）
-│       ├── avatar.tsx      # 像素小人绘制
+│       ├── avatar.tsx      # 立绘选取与展示
 │       ├── main.tsx        # React 入口
 │       ├── theme.css       # 主题与样式
 │       ├── globals.d.ts
-│       └── assets/portraits/   # 44 张动漫立绘（webp）
+│       └── portraits-data*.ts  # 44 张动漫立绘（base64 data URI，分 4 个模块）
 ├── server/
 │   ├── tsconfig.json
 │   └── src/
@@ -49,7 +58,7 @@ full/
 ├── space.json              # Muse Space 元数据（名称、入口、运行时）
 ├── DATA-PLAN.md            # 素材来源说明
 ├── AGENTS.md               # 在 Muse 里维护本项目的说明
-└── icon.webp               # 应用图标
+└── icon.webp.b64.txt       # 应用图标（base64 文本）
 ```
 
 存档是单个 JSON 状态，存在 SQLite 的 `game_saves` 表里（见 `server/src/schema.ts`
@@ -104,3 +113,5 @@ bun run build        # 构建服务端 actions 与客户端 bundle
 本快照只包含源码与在用素材，不包含：`node_modules/`、构建产物（`client/dist/`、
 `server/dist/`、`.tsbuildinfo*`）、数据库与存档（`app.db*`）、审计截图、
 立绘的原始生成图与已被替换的旧版备份，以及任何密钥或凭据。
+2026-12-25 重新导出，包含留存包（运势签 / 连营 / 周月目标与晋升 / 连击 /
+相册感谢信 / 明日预告与离线收益 / 常客剧情 / 操作减负 / 阶段解锁）与 f11 立绘修正。

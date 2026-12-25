@@ -3,10 +3,10 @@
 // blocks; clearly drawn, never photorealistic (see DATA-PLAN.md).
 // Two independent pools so gender reads at a glance:
 //
-//   Her (18 young + 4 mature): small face, pointed chin, large eyes
+//   Her (17 young + 4 mature): small face, pointed chin, large eyes
 //   with lashes and eyeliner, glossy lips, flowing hair, elegant
 //   neck and shoulders — young beauties, never auntie styling.
-//   Him (18 young + 4 mature): strong jawline, thick brows, deep-set
+//   Him (19 young + 4 mature): strong jawline, thick brows, deep-set
 //   eyes with no makeup, high nose bridge, broad shoulders, short
 //   neat hair — handsome and clearly masculine.
 //
@@ -72,8 +72,12 @@ export type Appearance = {
   portrait?: number;
 };
 
-const YOUNG_F = [f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, f11, f12, f13, f14, f15, f16, f17, f18];
-const YOUNG_M = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18];
+// f11 is a male portrait that was originally filed in the female pool;
+// it belongs with the men. Server sanitizeState remaps legacy female
+// indices once (old 10 gets a fresh female face, old 11-17 shift down
+// one so those women keep the exact same portrait).
+const YOUNG_F = [f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, f12, f13, f14, f15, f16, f17, f18];
+const YOUNG_M = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, f11];
 const MATURE_F = [mf01, mf02, mf03, mf04];
 const MATURE_M = [mm01, mm02, mm03, mm04];
 

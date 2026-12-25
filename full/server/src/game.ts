@@ -14,7 +14,8 @@ export const appearanceSchema = z.object({
   // Body build: 0 regular, 1 slim, 2 sturdy. Default keeps old saves valid.
   build: z.number().int().default(0),
   // Index into the generated portrait pool for this gender/age band
-  // (18 young / 4 mature per gender). -1 = unassigned (legacy save);
+  // (17 young women / 19 young men / 4 mature per gender; f11 is male).
+  // -1 = unassigned (legacy save);
   // sanitizeState assigns one, deduped against everyone in the shop,
   // and it then stays with the person into couples/buddy archives.
   portrait: z.number().int().default(-1),
@@ -192,6 +193,70 @@ export const stateSchema = z.object({
     })
     .nullable()
     .default(null),
+  // Retention pack (defaults keep old saves valid): opening sign +
+  // operating streak, success combo, week/month goals, matchmaker rank,
+  // letters/invites collection, regular-customer storylines, staged
+  // unlocks and the capped offline cat bonus.
+  portraitFixV1: z.boolean().default(false),
+  opening: z
+    .object({
+      day: z.number().int().default(0),
+      signId: z.string().default(""),
+      streak: z.number().int().default(0),
+      bestStreak: z.number().int().default(0),
+      lastOpenDay: z.number().int().default(0),
+      claimedMilestones: z.array(z.number().int()).default(() => []),
+    })
+    .default(() => ({ day: 0, signId: "", streak: 0, bestStreak: 0, lastOpenDay: 0, claimedMilestones: [] })),
+  combo: z
+    .object({
+      count: z.number().int().default(0),
+      best: z.number().int().default(0),
+      lastSuccessDay: z.number().int().default(0),
+    })
+    .default(() => ({ count: 0, best: 0, lastSuccessDay: 0 })),
+  period: z
+    .object({
+      weekIndex: z.number().int().default(0),
+      weekPoints: z.number().int().default(0),
+      weekClaimed: z.array(z.number().int()).default(() => []),
+      monthIndex: z.number().int().default(0),
+      monthPoints: z.number().int().default(0),
+      monthClaimed: z.array(z.number().int()).default(() => []),
+    })
+    .default(() => ({ weekIndex: 0, weekPoints: 0, weekClaimed: [], monthIndex: 0, monthPoints: 0, monthClaimed: [] })),
+  rankSeen: z.number().int().default(0),
+  pendingPromotion: z.string().default(""),
+  letters: z
+    .array(
+      z.object({
+        id: z.string(),
+        coupleId: z.string().default(""),
+        day: z.number().int(),
+        kind: z.string(),
+        title: z.string(),
+        text: z.string(),
+        read: z.boolean().default(false),
+      }),
+    )
+    .default(() => []),
+  blessedAnniversaries: z.array(z.string()).default(() => []),
+  wallMilestones: z.array(z.number().int()).default(() => []),
+  story: z
+    .object({
+      azhen: z.number().int().default(0),
+      cat: z.number().int().default(0),
+      regular: z.number().int().default(0),
+      decor: z.array(z.string()).default(() => []),
+    })
+    .default(() => ({ azhen: 0, cat: 0, regular: 0, decor: [] })),
+  unlockedSeen: z.array(z.string()).default(() => []),
+  pendingUnlocks: z.array(z.string()).default(() => []),
+  lastSeenAt: z.number().default(0),
+  pendingOffline: z
+    .object({ coins: z.number().int(), hours: z.number().int(), gross: z.number().int() })
+    .nullable()
+    .default(null),
   // Matchmaker active skills: per-skill ready day (cooldown), plus the
   // day-scoped buffs from 金牌话术 (next persuasion) and 月老显灵.
   skillReadyDay: z
@@ -269,6 +334,12 @@ export const stateSchema = z.object({
     negotiations: z.number().int().default(0),
     rescues: z.number().int().default(0),
     remedies: z.number().int().default(0),
+    signsDrawn: z.number().int().default(0),
+    lettersReceived: z.number().int().default(0),
+    blessings: z.number().int().default(0),
+    storyChoices: z.number().int().default(0),
+    offlineEarned: z.number().int().default(0),
+    periodClaims: z.number().int().default(0),
   }),
   triedPairs: z.array(z.string()),
   pendingEvent: z
@@ -368,7 +439,7 @@ export const envelopeSchema = z.object({
       kind: z.enum(["good", "bad", "info", "money"]),
       coins: z.number().int(),
       rep: z.number().int(),
-      fx: z.enum(["hearts", "rain", "cups", "tea", "sparkle", "none"]).optional(),
+      fx: z.enum(["hearts", "rain", "cups", "tea", "sparkle", "combo", "rank", "letter", "none"]).optional(),
     })
     .nullable(),
   hint: z
@@ -389,6 +460,27 @@ export const envelopeSchema = z.object({
       }),
     )
     .default(() => []),
+  // Today's three opening-sign offers (seeded by day, mutually exclusive).
+  signOffers: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        icon: z.string(),
+        upside: z.string(),
+        downside: z.string(),
+      }),
+    )
+    .default(() => []),
+  // Honest tomorrow preview: deterministic deadlines plus arrival odds.
+  tomorrowPreview: z
+    .object({
+      day: z.number().int(),
+      lines: z.array(z.string()).default(() => []),
+      arrivalChance: z.number().int().default(0),
+      vipChance: z.number().int().default(0),
+    })
+    .default(() => ({ day: 2, lines: [], arrivalChance: 0, vipChance: 0 })),
 });
 
 export type Envelope = z.infer<typeof envelopeSchema>;
@@ -499,6 +591,100 @@ export const STAFF_ROLES = [
   { id: "couples", name: "维护情侣", icon: "💌", desc: "今天关怀/劝和羁绊多 +6，回访口碑 +1" },
   { id: "recruit", name: "拉客", icon: "📣", desc: "推进时间时客流进度 +0.5，新客户来得更快" },
 ] as const;
+
+
+// ---------- Retention pack: opening sign / streak / combo / periods / rank ----------
+// Opening sign: three seeded offers each morning, pick one, the other
+// two are gone for the day. Every sign trades one edge for one cost, so
+// the right pick depends on today's plan (push matches, earn, chat,
+// recruit) instead of being a free daily handout.
+export const SIGNS = [
+  { id: "redThread", name: "红线签", icon: "🧵", upside: "今日恋爱介绍成功率 +4%", downside: "介绍费 -8%（缘分优先，少赚一点）" },
+  { id: "gold", name: "金玉签", icon: "🪙", upside: "今日介绍费 +15%", downside: "介绍成功率 -3%（要价高，客户更挑）" },
+  { id: "insight", name: "明镜签", icon: "🪞", upside: "月老提示免费，技能冷却各 -1 天", downside: "介绍成功率 -2%（光研究人，少了点冲劲）" },
+  { id: "trust", name: "知心签", icon: "🍵", upside: "聊天耐心消耗 -1，信任涨得更多、掉得更少", downside: "介绍费 -8%（慢工出细活）" },
+  { id: "welcome", name: "迎客签", icon: "🚪", upside: "客流进度 +0.5，新客户来得更快", downside: "店里客户耐心各 -1（忙着招呼门口，冷落了屋里；最低留 1 天）" },
+  { id: "calm", name: "安心签", icon: "🕯️", upside: "店里客户耐心各 +2 天", downside: "请大家喝茶安抚，你出 20 金币" },
+] as const;
+export type SignId = (typeof SIGNS)[number]["id"];
+
+export const STREAK_MILESTONES = [
+  { at: 3, coins: 60, rep: 0, label: "连营 3 天" },
+  { at: 7, coins: 150, rep: 1, label: "连营一周" },
+  { at: 14, coins: 300, rep: 2, label: "连营两周" },
+  { at: 30, coins: 700, rep: 4, label: "连营一月" },
+  { at: 60, coins: 1500, rep: 8, label: "连营两月" },
+  { at: 100, coins: 3000, rep: 15, label: "连营百日" },
+] as const;
+
+// Week/month goals share one points pool per period: success +3,
+// commission +2, follow-up / daily goal / story / blessing +1. Three
+// tiers each; claim manually, achieved-but-unclaimed auto-pays when
+// the period rolls over so progress never evaporates.
+export const WEEK_TIERS = [
+  { points: 6, coins: 40, rep: 0 },
+  { points: 12, coins: 100, rep: 1 },
+  { points: 18, coins: 220, rep: 2 },
+] as const;
+export const MONTH_TIERS = [
+  { points: 24, coins: 200, rep: 1 },
+  { points: 48, coins: 500, rep: 3 },
+  { points: 72, coins: 1000, rep: 6 },
+] as const;
+
+// Matchmaker rank ladder: score = reputation + successes*3 + married*8.
+// Passive fee/success edges are small and capped, so rank rewards a
+// long career without snowballing the economy.
+export const RANKS = [
+  { name: "学徒红娘", icon: "🌱", at: 0, feeMul: 1, successAdj: 0 },
+  { name: "入门红娘", icon: "🧧", at: 20, feeMul: 1.02, successAdj: 0 },
+  { name: "熟手红娘", icon: "🏮", at: 50, feeMul: 1.04, successAdj: 0.01 },
+  { name: "金牌红娘", icon: "🥇", at: 100, feeMul: 1.06, successAdj: 0.01 },
+  { name: "王牌红娘", icon: "👑", at: 180, feeMul: 1.08, successAdj: 0.02 },
+  { name: "月老传人", icon: "🌙", at: 300, feeMul: 1.1, successAdj: 0.02 },
+  { name: "红线宗师", icon: "🧵", at: 500, feeMul: 1.12, successAdj: 0.03 },
+] as const;
+
+export function rankScore(state: GameState): number {
+  return state.reputation + state.stats.successes * 3 + state.stats.married * 8;
+}
+export function rankOf(state: GameState): (typeof RANKS)[number] & { index: number; score: number } {
+  const score = rankScore(state);
+  let index = 0;
+  RANKS.forEach((r, i) => {
+    if (score >= r.at) index = i;
+  });
+  return { ...(RANKS[index] ?? RANKS[0]), index, score };
+}
+
+export function activeSign(state: GameState): (typeof SIGNS)[number] | null {
+  if (state.opening.day !== state.day) return null;
+  return SIGNS.find((x) => x.id === state.opening.signId) ?? null;
+}
+export function signFeeMul(state: GameState): number {
+  const sign = activeSign(state);
+  if (!sign) return 1;
+  if (sign.id === "gold") return 1.15;
+  if (sign.id === "redThread" || sign.id === "trust") return 0.92;
+  return 1;
+}
+export function signSuccessAdj(state: GameState): number {
+  const sign = activeSign(state);
+  if (!sign) return 0;
+  if (sign.id === "redThread") return 0.04;
+  if (sign.id === "gold") return -0.03;
+  if (sign.id === "insight") return -0.02;
+  return 0;
+}
+// Combo bonus for the NEXT success at the given new count: capped so a
+// hot streak is a treat, not a money printer.
+export function comboBonusFor(newCount: number): { coins: number; rep: number } {
+  if (newCount < 2) return { coins: 0, rep: 0 };
+  return {
+    coins: Math.min(60, (newCount - 1) * 15),
+    rep: newCount === 3 || newCount % 5 === 0 ? 1 : 0,
+  };
+}
 
 const SURNAMES = ["林", "陈", "王", "李", "张", "刘", "杨", "黄", "周", "吴", "徐", "孙", "胡", "朱", "高", "罗", "梁", "宋", "郑", "谢", "韩", "唐", "冯", "董", "萧", "程", "曹", "袁", "邓", "许"];
 const FEMALE_GIVEN = ["小雨", "子涵", "欣怡", "梦琪", "晓彤", "佳宁", "思远", "可欣", "一诺", "诗涵", "雨桐", "嘉怡", "若曦", "心怡", "婉婷", "雪儿", "月月", "甜甜", "阿珍", "小满", "青青", "桃桃", "圆圆", "朵朵", "安安", "乐乐", "苗苗", "晶晶", "玲玲", "芳芳", "娜娜", "静静", "敏敏", "慧慧", "珊珊", "莉莉", "娟娟", "燕燕", "萍萍", "梅梅", "清欢", "知夏", "晚晴", "星遥", "念慈", "听澜", "南栀"];
@@ -808,6 +994,7 @@ export function claimDailyGoal(state: GameState): Envelope {
   if (goal.progress < def.target)
     throw new Error(`还没达成（${goal.progress}/${def.target}），继续加油`);
   goal.claimed = true;
+  bumpPeriod(state, 1);
   state.coins += def.rewardCoins;
   state.reputation += def.rewardRep;
   if (def.rewardCoins > 0) state.stats.earned += def.rewardCoins;
@@ -821,6 +1008,688 @@ export function claimDailyGoal(state: GameState): Envelope {
     coins: def.rewardCoins,
     rep: def.rewardRep,
   });
+}
+
+// ---------- Retention systems ----------
+
+export function signOffersOf(state: GameState) {
+  if (state.opening.day === state.day) return [];
+  const rng = seededRng(`opening-sign-${state.day}-${state.level}`);
+  const pool = [...SIGNS];
+  const offers: (typeof SIGNS)[number][] = [];
+  while (offers.length < 3 && pool.length > 0) {
+    const idx = Math.floor(rng() * pool.length);
+    const [picked] = pool.splice(idx, 1);
+    if (picked) offers.push(picked);
+  }
+  return offers.map((x) => ({ ...x }));
+}
+
+export function drawSign(state: GameState, signId: string): Envelope {
+  if (state.opening.day === state.day) throw new Error("今天的运势签已经抽过了，明天开店再抽新的");
+  const offer = signOffersOf(state).find((x) => x.id === signId);
+  if (!offer) throw new Error("这张签今天不在三选一里，换一张");
+  if (offer.id === "calm" && state.coins < 20) throw new Error("安心签要请大家喝茶，需要 20 金币，金币不够换一张签");
+  const gap = state.opening.lastOpenDay > 0 ? state.day - state.opening.lastOpenDay : 0;
+  // A skipped stretch pauses the streak instead of wiping it: the count
+  // only ever grows by one per drawn day, however far time jumped.
+  state.opening.streak += 1;
+  state.opening.bestStreak = Math.max(state.opening.bestStreak, state.opening.streak);
+  state.opening.day = state.day;
+  state.opening.signId = offer.id;
+  state.opening.lastOpenDay = state.day;
+  state.stats.signsDrawn += 1;
+  let immediate = "";
+  if (offer.id === "calm") {
+    state.coins -= 20;
+    for (const c of state.clients) c.patience = Math.min(c.maxPatience + 5, c.patience + 2);
+    immediate = "你请店里每位客户喝了杯茶（-20 金币），大家耐心各 +2 天。";
+  } else if (offer.id === "welcome") {
+    state.arrivalCredit = Math.min(2, state.arrivalCredit + 0.5);
+    for (const c of state.clients) c.patience = Math.max(1, c.patience - 1);
+    immediate = "门口招牌擦得锃亮，客流进度 +0.5；屋里客户被冷落了一会儿，耐心各 -1（最低留 1 天）。";
+  } else if (offer.id === "insight") {
+    for (const key of ["eye", "talk", "thread", "soothe"] as const) {
+      if (state.skillReadyDay[key] > state.day) state.skillReadyDay[key] -= 1;
+    }
+    immediate = "你把客户档案翻了一遍：今天月老提示免费，技能冷却各 -1 天。";
+  }
+  const nextMilestone = STREAK_MILESTONES.find(
+    (m) => m.at > state.opening.streak && !state.opening.claimedMilestones.includes(m.at),
+  );
+  const claimable = STREAK_MILESTONES.find(
+    (m) => state.opening.streak >= m.at && !state.opening.claimedMilestones.includes(m.at),
+  );
+  addLog(state, `🎴 开店抽到「${offer.name}」，连营 ${state.opening.streak} 天`, "info");
+  return envelope(state, {
+    title: `🎴 今日运势：${offer.icon} ${offer.name}`,
+    text:
+      `${offer.upside}；代价是${offer.downside}。另外两张签已经收起来了，今天就按这张经营。${immediate}` +
+      (gap > 1 ? ` 中间歇了 ${gap - 1} 天没抽签，连营不清零、只是暂停，今天接着算。` : "") +
+      (claimable
+        ? ` 连营里程碑「${claimable.label}」已达成，去开店仪式区领奖励。`
+        : nextMilestone
+          ? ` 连营 ${state.opening.streak} 天，再坚持 ${nextMilestone.at - state.opening.streak} 天到「${nextMilestone.label}」。`
+          : ` 连营 ${state.opening.streak} 天，里程碑已经拿满了。`),
+    kind: "good",
+    fx: "sparkle",
+    coins: offer.id === "calm" ? -20 : 0,
+    rep: 0,
+  });
+}
+
+export function claimStreakMilestone(state: GameState, at: number): Envelope {
+  const def = STREAK_MILESTONES.find((m) => m.at === at);
+  if (!def) throw new Error("没有这个连营里程碑");
+  if (state.opening.claimedMilestones.includes(at)) throw new Error("这个里程碑奖励已经领过了");
+  if (state.opening.streak < at) throw new Error(`连营还差 ${at - state.opening.streak} 天到「${def.label}」`);
+  state.opening.claimedMilestones.push(at);
+  state.coins += def.coins;
+  state.reputation += def.rep;
+  state.stats.earned += def.coins;
+  addLog(state, `🔥 连营里程碑「${def.label}」奖励到账`, "money");
+  return envelope(state, {
+    title: `🔥 ${def.label}`,
+    text: `天天开店抽签经营，街坊都认得你的招牌了。奖励 ${def.coins} 金币${def.rep ? `，口碑 +${def.rep}` : ""}。断签不清零，歇几天回来接着算。`,
+    kind: "good",
+    fx: "sparkle",
+    coins: def.coins,
+    rep: def.rep,
+  });
+}
+
+// Period goals: syncPeriods auto-pays achieved tiers when a week/month
+// rolls over (advanceTime passes notes so the settlement mentions it).
+function payPeriodTier(state: GameState, scope: "week" | "month", tierIndex: number): string {
+  const tiers = scope === "week" ? WEEK_TIERS : MONTH_TIERS;
+  const tier = tiers[tierIndex];
+  if (!tier) return "";
+  const claimed = scope === "week" ? state.period.weekClaimed : state.period.monthClaimed;
+  if (claimed.includes(tierIndex)) return "";
+  claimed.push(tierIndex);
+  state.coins += tier.coins;
+  state.reputation += tier.rep;
+  state.stats.earned += tier.coins;
+  state.stats.periodClaims += 1;
+  const label = scope === "week" ? "周目标" : "月目标";
+  addLog(state, `📅 ${label}第 ${tierIndex + 1} 档达成，奖励到账`, "money");
+  return `${label}第 ${tierIndex + 1} 档奖励 ${tier.coins} 金币${tier.rep ? `、口碑 +${tier.rep}` : ""}`;
+}
+
+export function syncPeriods(state: GameState, notes?: string[]): void {
+  const weekIndex = Math.floor((state.day - 1) / 7);
+  const monthIndex = Math.floor((state.day - 1) / 30);
+  if (state.period.weekIndex < weekIndex) {
+    WEEK_TIERS.forEach((tier, i) => {
+      if (state.period.weekPoints >= tier.points) {
+        const line = payPeriodTier(state, "week", i);
+        if (line && notes) notes.push(`${line}（自动到账）`);
+      }
+    });
+    state.period.weekIndex = weekIndex;
+    state.period.weekPoints = 0;
+    state.period.weekClaimed = [];
+  }
+  if (state.period.monthIndex < monthIndex) {
+    MONTH_TIERS.forEach((tier, i) => {
+      if (state.period.monthPoints >= tier.points) {
+        const line = payPeriodTier(state, "month", i);
+        if (line && notes) notes.push(`${line}（自动到账）`);
+      }
+    });
+    state.period.monthIndex = monthIndex;
+    state.period.monthPoints = 0;
+    state.period.monthClaimed = [];
+  }
+}
+
+export function bumpPeriod(state: GameState, points: number): void {
+  syncPeriods(state);
+  state.period.weekPoints += points;
+  state.period.monthPoints += points;
+}
+
+export function periodUnlocked(state: GameState, scope: "week" | "month"): boolean {
+  return scope === "week" ? state.day >= 4 : state.day >= 15 || state.level >= 2;
+}
+
+export function claimPeriodGoal(state: GameState, scope: string, tierIndex: number): Envelope {
+  if (scope !== "week" && scope !== "month") throw new Error("没有这个周期目标");
+  if (!periodUnlocked(state, scope)) throw new Error(scope === "week" ? "周目标第 4 天解锁，点数先攒着" : "月目标第 15 天或店铺 2 级解锁，点数先攒着");
+  syncPeriods(state);
+  const tiers = scope === "week" ? WEEK_TIERS : MONTH_TIERS;
+  const tier = tiers[tierIndex];
+  if (!tier) throw new Error("没有这一档目标");
+  const points = scope === "week" ? state.period.weekPoints : state.period.monthPoints;
+  const claimed = scope === "week" ? state.period.weekClaimed : state.period.monthClaimed;
+  if (claimed.includes(tierIndex)) throw new Error("这一档奖励已经领过了");
+  if (points < tier.points) throw new Error(`还差 ${tier.points - points} 点到这一档（撮合成功 +3、委托 +2、回访/今日目标 +1）`);
+  const line = payPeriodTier(state, scope, tierIndex);
+  return envelope(state, {
+    title: `📅 ${scope === "week" ? "周目标" : "月目标"}第 ${tierIndex + 1} 档达成`,
+    text: `${line}。${scope === "week" ? "本周" : "本月"}已积 ${points} 点，下一档继续冲；周期结束时达成未领的会自动到账。`,
+    kind: "good",
+    fx: "sparkle",
+    coins: tier.coins,
+    rep: tier.rep,
+  });
+}
+
+// Staged unlocks: new systems appear as the shop grows instead of all
+// at once. Old saves get everything their progress earns, summarized
+// in one pendingUnlocks notice (seeded by sanitizeState).
+export const UNLOCK_DEFS: { id: string; label: string; hint: string }[] = [
+  { id: "sign", label: "开店抽签与连营", hint: "每天开店抽一张运势签" },
+  { id: "rank", label: "红娘晋升", hint: "口碑与撮合积累晋升称号" },
+  { id: "combo", label: "牵线连胜", hint: "撮合成功 1 对或开店第 3 天" },
+  { id: "weekGoal", label: "周目标三档", hint: "开店第 4 天" },
+  { id: "story", label: "常客剧情线", hint: "开店第 7 天" },
+  { id: "album", label: "情侣相册与姻缘墙", hint: "撮合成功第一对情侣" },
+  { id: "monthGoal", label: "月目标", hint: "开店第 15 天或店铺 2 级" },
+];
+export function unlockedIdsOf(state: GameState): string[] {
+  const ids = ["sign", "rank"];
+  if (state.stats.successes >= 1 || state.day >= 3) ids.push("combo");
+  if (state.day >= 4) ids.push("weekGoal");
+  if (state.day >= 7) ids.push("story");
+  if (state.couples.length >= 1) ids.push("album");
+  if (state.day >= 15 || state.level >= 2) ids.push("monthGoal");
+  return ids;
+}
+export function syncUnlocks(state: GameState): void {
+  const available = unlockedIdsOf(state);
+  const fresh = available.filter((id) => !state.unlockedSeen.includes(id));
+  if (fresh.length === 0) return;
+  state.unlockedSeen.push(...fresh);
+  for (const id of fresh) {
+    const def = UNLOCK_DEFS.find((u) => u.id === id);
+    if (def && !state.pendingUnlocks.includes(def.label)) state.pendingUnlocks.push(def.label);
+  }
+}
+
+// Letters / invites collection + the姻缘墙 that fills as they arrive.
+export function wallCountOf(state: GameState): number {
+  return state.couples.length + state.letters.length;
+}
+function checkWallMilestones(state: GameState): string {
+  const tiers = [
+    { at: 5, rep: 2 },
+    { at: 15, rep: 5 },
+    { at: 30, rep: 10 },
+    { at: 60, rep: 20 },
+  ];
+  const lines: string[] = [];
+  for (const tier of tiers) {
+    if (wallCountOf(state) >= tier.at && !state.wallMilestones.includes(tier.at)) {
+      state.wallMilestones.push(tier.at);
+      state.reputation += tier.rep;
+      lines.push(`姻缘墙集齐 ${tier.at} 件，街坊都来打卡，口碑 +${tier.rep}`);
+      addLog(state, `🧱 姻缘墙集齐 ${tier.at} 件，口碑 +${tier.rep}`, "good");
+    }
+  }
+  return lines.join("；");
+}
+export function addLetter(
+  state: GameState,
+  coupleId: string,
+  kind: string,
+  title: string,
+  text: string,
+): string {
+  if (state.letters.some((l) => l.coupleId === coupleId && l.kind === kind)) return "";
+  state.letters.unshift({
+    id: nextId(state, "lt"),
+    coupleId,
+    day: state.day,
+    kind,
+    title,
+    text,
+    read: false,
+  });
+  state.letters = state.letters.slice(0, 80);
+  state.stats.lettersReceived += 1;
+  addLog(state, `✉️ 收到一封信：「${title}」`, "good");
+  return checkWallMilestones(state);
+}
+
+export function readLetter(state: GameState, letterId: string): Envelope {
+  const letter = state.letters.find((l) => l.id === letterId);
+  if (!letter) throw new Error("找不到这封信");
+  letter.read = true;
+  return envelope(state, {
+    title: `✉️ ${letter.title}`,
+    text: letter.text,
+    kind: "info",
+    fx: "letter",
+    coins: 0,
+    rep: 0,
+  });
+}
+
+export function anniversaryOf(couple: Couple, day: number): { years: number; dueDay: number; key: string } | null {
+  const years = Math.floor((day - couple.matchedDay) / 365);
+  if (years < 1) return null;
+  const dueDay = couple.matchedDay + years * 365;
+  if (day >= dueDay + 30) return null;
+  return { years, dueDay, key: `${couple.id}:${years}` };
+}
+
+export function blessAnniversary(state: GameState, coupleId: string): Envelope {
+  const couple = state.couples.find((c) => c.id === coupleId);
+  if (!couple) throw new Error("找不到这对情侣");
+  if (couple.status === "已分手") throw new Error("这对已经分开了，纪念日祝福就免了吧");
+  const ann = anniversaryOf(couple, state.day);
+  if (!ann) throw new Error("还没到他们的周年纪念日（牵线满 365 天起，30 天内可祝福）");
+  if (state.blessedAnniversaries.includes(ann.key)) throw new Error("今年的纪念日已经祝福过了");
+  if (state.coins < 30) throw new Error("金币不够，纪念日礼物需要 30 金币");
+  spendSlots(state, 1, "纪念日祝福");
+  state.coins -= 30;
+  state.blessedAnniversaries.push(ann.key);
+  couple.bond = Math.min(100, couple.bond + 8);
+  state.reputation += 1;
+  const giftBack = couple.bond >= 70 ? 60 : 35;
+  state.coins += giftBack;
+  state.stats.earned += giftBack;
+  state.stats.blessings += 1;
+  bumpPeriod(state, 1);
+  const wallLine = addLetter(
+    state,
+    couple.id,
+    `anniversary-${ann.years}`,
+    `${couple.a.name} 与 ${couple.b.name} 的${ann.years}周年感谢信`,
+    `红娘，还记得我们吗？${ann.years}年前的今天，你把我们介绍给彼此。礼物收到了，谢谢你一直惦记着我们——这份缘分，我们会好好过下去的。`,
+  );
+  couple.feed.unshift({
+    day: state.day,
+    text: `${couple.a.name} 发了条动态：「和 ${couple.b.name} 在一起 ${ann.years} 周年，红娘还记得，感动哭了 🎂」`,
+  });
+  couple.feed = couple.feed.slice(0, 6);
+  addLog(state, `🎂 祝福了 ${couple.a.name} ❤ ${couple.b.name} 的 ${ann.years} 周年纪念日`, "good");
+  return envelope(state, {
+    title: `🎂 ${ann.years}周年纪念日祝福`,
+    text:
+      `你花 1 时段、30 金币给 ${couple.a.name} 和 ${couple.b.name} 送上纪念日礼物。两人羁绊 +8（现 ${couple.bond}），口碑 +1，还回赠了 ${giftBack} 金币谢礼和一封感谢信（去情侣页相册里看）。` +
+      (wallLine ? ` ${wallLine}。` : ""),
+    kind: "good",
+    fx: "letter",
+    coins: giftBack - 30,
+    rep: 1,
+  });
+}
+
+// Tomorrow preview: deterministic deadlines are stated plainly; walk-in
+// and VIP odds are shown as probabilities, never as promises.
+export function tomorrowPreviewOf(state: GameState) {
+  const day = state.day + 1;
+  const lines: string[] = [];
+  const festival = festivalOf(day);
+  if (festival) lines.push(`${festival.icon} 明天是${festival.name}氛围日，介绍成功率 +3%`);
+  const dueTomorrow =
+    state.couples.filter(
+      (c) => c.stage < 3 && c.matchedDay + (FOLLOWUP_DAYS[c.stage] ?? 9999) === day,
+    ).length +
+    state.buddies.filter(
+      (bd) => bd.stage < 3 && bd.swornDay + (FOLLOWUP_DAYS[bd.stage] ?? 9999) === day,
+    ).length;
+  if (dueTomorrow > 0) lines.push(`💌 明天有 ${dueTomorrow} 对回访到期`);
+  const anniversaries = state.couples.filter((c) => {
+    if (c.status === "已分手") return false;
+    const years = Math.floor((day - c.matchedDay) / 365);
+    return years >= 1 && c.matchedDay + years * 365 === day;
+  }).length;
+  if (anniversaries > 0) lines.push(`🎂 明天有 ${anniversaries} 对情侣周年纪念日，记得祝福`);
+  const expiring = state.clients.filter((c) => c.commission && c.commission.deadlineDay === day);
+  if (expiring.length > 0)
+    lines.push(`📋 ${expiring.map((c) => c.name).join("、")} 的委托明天到期`);
+  const leaving = state.clients.filter((c) => c.patience - (c.favor <= 25 ? 2 : 1) <= 0);
+  if (leaving.length > 0)
+    lines.push(`⏳ ${leaving.map((c) => c.name).join("、")} 明天耐心耗尽，不安排就会离店扣口碑`);
+  if (Math.floor(day / 30) > Math.floor(state.day / 30))
+    lines.push(`🏠 明天交房租 ${levelInfo(state.level).rent + (state.staff.eye ? 80 : 0) + (state.staff.talk ? 100 : 0)} 金币`);
+  if (state.day + 1 - state.lastEventDay === 7) lines.push("🎪 明天活动日冷却结束，可以办活动拉客");
+  if (state.adUntilDay === state.day) lines.push("📣 广告明天到期，客流会慢下来");
+  const adOn = day <= state.adUntilDay;
+  const pricingMul = (PRICING_TIERS.find((x) => x.id === state.pricing) ?? PRICING_TIERS[1]).arrivalMul;
+  const creditAfter = Math.min(2, state.arrivalCredit + ((adOn ? 3 : 2) * pricingMul) / 7);
+  const vacancies = Math.max(
+    0,
+    levelInfo(state.level).capacity - (state.clients.length - leaving.length),
+  );
+  const arrivalChance =
+    vacancies === 0 ? 0 : creditAfter >= 1 ? 100 : Math.round(creditAfter * 100);
+  if (vacancies > 0 && arrivalChance >= 100) lines.push("🚪 预计明天有新客户推门进店");
+  else if (vacancies > 0 && arrivalChance >= 50)
+    lines.push(`🚪 明天新客户进店的进度约 ${arrivalChance}%，快了`);
+  const vipChance = Math.round(
+    Math.min(
+      60,
+      (0.08 + state.level * 0.02 + Math.min(0.1, state.reputation / 500) + (adOn && state.adAudience === "young" ? 0.08 : 0)) * 100,
+    ),
+  );
+  if (arrivalChance >= 50) lines.push(`✨ 新客户是 VIP 的概率约 ${vipChance}%`);
+  const signIcons = (() => {
+    const rng = seededRng(`opening-sign-${day}-${state.level}`);
+    const pool = [...SIGNS];
+    const icons: string[] = [];
+    while (icons.length < 3 && pool.length > 0) {
+      const [picked] = pool.splice(Math.floor(rng() * pool.length), 1);
+      if (picked) icons.push(picked.icon);
+    }
+    return icons.join(" ");
+  })();
+  lines.push(`🎴 明天开店三张运势签：${signIcons}（抽哪张明天再定）`);
+  return { day, lines, arrivalChance, vipChance };
+}
+
+// Regular-customer storylines: three short arcs, three stages each,
+// every choice costs something and pays something different.
+export type StoryLine = "azhen" | "cat" | "regular";
+export const STORY_LINES: { id: StoryLine; name: string; icon: string }[] = [
+  { id: "azhen", name: "阿珍的红娘路", icon: "👀" },
+  { id: "cat", name: "店猫的领地", icon: "🐱" },
+  { id: "regular", name: "老客户的回礼", icon: "💌" },
+];
+export function storyLockedReason(state: GameState, line: StoryLine): string | null {
+  const stage = state.story[line];
+  if (stage >= 3) return "这条剧情已经完结";
+  if (line === "azhen") {
+    if (stage === 0 && state.day < 7) return "开店第 7 天，阿珍会来串门";
+    if (stage === 1 && !state.staff.eye && state.stats.successes < 3)
+      return "聘请阿珍，或撮合成功 3 对后继续";
+    if (stage === 2 && state.level < 3 && state.stats.successes < 8)
+      return "店铺升到 3 级，或撮合成功 8 对后继续";
+  } else if (line === "cat") {
+    if (!state.hasCat) return "先收养店猫（随机事件里会出现）";
+    if (stage === 1 && state.day < 30 && state.couples.length < 3)
+      return "开店第 30 天，或撮合 3 对情侣后继续";
+    if (stage === 2 && state.renovations.length < 1 && state.reputation < 50)
+      return "添置一件装修，或口碑达到 50 后继续";
+  } else {
+    if (stage === 0 && state.stats.successes < 1) return "撮合成功第一对情侣后，老客户会回来";
+    if (stage === 1 && state.stats.followups < 3 && state.stats.married + state.stats.babies < 1)
+      return "处理 3 次回访，或有情侣结婚/生娃后继续";
+    if (stage === 2 && state.stats.secondGen < 1 && state.stats.successes < 10)
+      return "二代客户上门，或撮合成功 10 对后继续";
+  }
+  return null;
+}
+export function storySceneOf(state: GameState, line: StoryLine) {
+  const stage = state.story[line];
+  const scenes: Record<string, { title: string; text: string; choices: { label: string; cost: number; desc: string }[] }> = {
+    "azhen:0": {
+      title: "阿珍来串门",
+      text: "隔壁介绍所的阿珍拎着两杯奶茶来串门，眼睛却在你店里的客户身上打转：「你这儿的人……质量不错啊。」",
+      choices: [
+        { label: "请她喝茶交个朋友", cost: 30, desc: "30金币 · 店里客户信任各 +5，口碑 +1" },
+        { label: "请她帮忙看一位客户", cost: 0, desc: "免费 · 耐心最低的客户雷区被看穿，但 TA 信任 -5" },
+      ],
+    },
+    "azhen:1": {
+      title: "阿珍想跳槽",
+      text: "阿珍悄悄跟你说，隔壁老板克扣工资，她想过来跟你干，又怕新店不稳。",
+      choices: [
+        { label: "给她排班补贴稳住人心", cost: 80, desc: "80金币 · 今天立刻多 1 个接待时段，口碑 +1" },
+        { label: "请她带带你的技能", cost: 50, desc: "50金币 · 全部技能冷却 -1 天" },
+      ],
+    },
+    "azhen:2": {
+      title: "师徒牌匾",
+      text: "阿珍说想在店里挂一块师徒牌匾：「以后这条街的红线，咱俩一起牵。」",
+      choices: [
+        { label: "挂牌匾，正式收徒", cost: 150, desc: "150金币 · 解锁装饰「师徒牌匾」，介绍费 +2%，口碑 +5" },
+        { label: "办一场红娘茶话会", cost: 100, desc: "100金币 · 店里客户耐心各 +3、信任各 +5" },
+      ],
+    },
+    "cat:0": {
+      title: "店猫选地盘",
+      text: "店猫在柜台、沙发和门口之间巡视了一圈，最后蹲在门口看着你，像在等你表态。",
+      choices: [
+        { label: "给它买个猫窝安家", cost: 60, desc: "60金币 · 解锁装饰「店猫小窝」，口碑 +2，客流进度 +0.25" },
+        { label: "让它在门口迎客", cost: 0, desc: "免费 · 客流进度 +0.5，但店里客户耐心各 -1（最低留 1 天）" },
+      ],
+    },
+    "cat:1": {
+      title: "店猫火了",
+      text: "有客户把店猫的照片发到网上，评论区都在问这家介绍所在哪。猫本猫毫不在意，继续睡。",
+      choices: [
+        { label: "设猫粮基金好好供着", cost: 80, desc: "80金币 · 解锁装饰「猫粮小站」，口碑 +3，离线招客收益更稳" },
+        { label: "顺势拍引流小片", cost: 100, desc: "100金币 · 客流进度 +1，口碑 +2" },
+      ],
+    },
+    "cat:2": {
+      title: "店猫纪念墙",
+      text: "店猫陪这家店走过了很多对情侣。街坊提议，给它在姻缘墙边留个专属位置。",
+      choices: [
+        { label: "建店猫纪念墙", cost: 200, desc: "200金币 · 解锁装饰「店猫纪念墙」，口碑 +6" },
+        { label: "办公益领养日", cost: 150, desc: "150金币 · 口碑 +4，店里客户信任各 +5" },
+      ],
+    },
+    "regular:0": {
+      title: "老客户回来了",
+      text: "你撮合的第一对情侣路过店里，非要请你喝奶茶，还说要把单身的朋友都介绍过来。",
+      choices: [
+        { label: "坐下来好好回访", cost: 50, desc: "50金币 · 羁绊最低的情侣羁绊 +8，口碑 +2，收到感谢信" },
+        { label: "请他们帮忙转介绍", cost: 0, desc: "免费 · 客流进度 +0.5，但店里客户耐心各 -1（最低留 1 天）" },
+      ],
+    },
+    "regular:1": {
+      title: "老客户的喜帖",
+      text: "老客户送来喜帖，婚礼上专门给你留了主桌，还说想在店里办一场小型答谢会。",
+      choices: [
+        { label: "办答谢会挂喜帖墙", cost: 120, desc: "120金币 · 解锁装饰「喜帖墙」，口碑 +4，收到喜帖收藏" },
+        { label: "把经验写成红娘笔记", cost: 80, desc: "80金币 · 全部技能冷却 -2 天" },
+      ],
+    },
+    "regular:2": {
+      title: "姻缘墙专区",
+      text: "这些年撮合的情侣越来越多，姻缘墙快挂不下了。老客户们凑钱想帮你扩建一个专区。",
+      choices: [
+        { label: "扩建姻缘墙专区", cost: 300, desc: "300金币 · 解锁装饰「姻缘墙专区」，口碑 +8" },
+        { label: "把钱捐给公益牵线", cost: 200, desc: "200金币 · 口碑 +6，收到一封联名感谢信" },
+      ],
+    },
+  };
+  return scenes[`${line}:${stage}`] ?? null;
+}
+
+export function resolveStory(state: GameState, line: string, choiceIndex: number): Envelope {
+  if (line !== "azhen" && line !== "cat" && line !== "regular") throw new Error("没有这条剧情线");
+  const locked = storyLockedReason(state, line);
+  if (locked) throw new Error(locked);
+  const scene = storySceneOf(state, line);
+  const choice = scene?.choices[choiceIndex];
+  if (!scene || !choice) throw new Error("这个选项不存在");
+  if (state.coins < choice.cost) throw new Error(`金币不够，这个选择需要 ${choice.cost} 金币`);
+  state.coins -= choice.cost;
+  const stage = state.story[line];
+  state.story[line] = stage + 1;
+  state.stats.storyChoices += 1;
+  bumpPeriod(state, 1);
+  let rep = 0;
+  let result = "";
+  const allTrust = (v: number) => {
+    for (const c of state.clients) c.favor = Math.max(0, Math.min(100, c.favor + v));
+  };
+  const allPatience = (v: number) => {
+    for (const c of state.clients)
+      c.patience = v >= 0 ? Math.min(c.maxPatience + 5, c.patience + v) : Math.max(1, c.patience + v);
+  };
+  const unlockDecor = (id: string, name: string) => {
+    if (!state.story.decor.includes(id)) state.story.decor.push(id);
+    return `解锁装饰「${name}」，摆进店里场景，每月还会招人喜欢涨口碑。`;
+  };
+  const key = `${line}:${stage}:${choiceIndex}`;
+  if (key === "azhen:0:0") { allTrust(5); rep = 1; result = "阿珍喝着茶跟客户们聊成一片，大家对这家店更信任了。"; }
+  else if (key === "azhen:0:1") {
+    const target = [...state.clients].sort((x, y) => x.patience - y.patience)[0];
+    if (target) {
+      target.revealed = Math.max(target.revealed, 1);
+      target.favor = Math.max(0, target.favor - 5);
+      result = `阿珍一眼看穿 ${target.name} 的雷区是「${target.dealbreaker}」。${target.name} 觉得被看透了，信任 -5。`;
+    } else result = "店里没人，阿珍白跑一趟，约好下次再来。";
+  }
+  else if (key === "azhen:1:0") { state.slotsLeft += 1; rep = 1; result = "补贴到位，阿珍干劲十足，今天立刻多出 1 个接待时段。"; }
+  else if (key === "azhen:1:1") {
+    for (const k of ["eye", "talk", "thread", "soothe"] as const)
+      if (state.skillReadyDay[k] > state.day) state.skillReadyDay[k] = Math.max(state.day, state.skillReadyDay[k] - 1);
+    result = "阿珍把看人诀窍倾囊相授，全部技能冷却 -1 天。";
+  }
+  else if (key === "azhen:2:0") { rep = 5; result = unlockDecor("azhenLedger", "师徒牌匾") + " 以后介绍费 +2%。"; }
+  else if (key === "azhen:2:1") { allPatience(3); allTrust(5); result = "茶话会热热闹闹，客户们耐心各 +3、信任各 +5。"; }
+  else if (key === "cat:0:0") { rep = 2; state.arrivalCredit = Math.min(2, state.arrivalCredit + 0.25); result = unlockDecor("catCushion", "店猫小窝") + " 猫睡得香，客流进度 +0.25。"; }
+  else if (key === "cat:0:1") { state.arrivalCredit = Math.min(2, state.arrivalCredit + 0.5); allPatience(-1); result = "店猫在门口揽客，客流进度 +0.5；屋里客户被冷落，耐心各 -1。"; }
+  else if (key === "cat:1:0") { rep = 3; result = unlockDecor("catBowl", "猫粮小站") + " 你不在店里时，它招客也更卖力。"; }
+  else if (key === "cat:1:1") { rep = 2; state.arrivalCredit = Math.min(2, state.arrivalCredit + 1); result = "小片火了，客流进度 +1，新客户排着队来登记。"; }
+  else if (key === "cat:2:0") { rep = 6; result = unlockDecor("catWall", "店猫纪念墙"); }
+  else if (key === "cat:2:1") { rep = 4; allTrust(5); result = "领养日人气爆棚，口碑 +4，客户信任各 +5。"; }
+  else if (key === "regular:0:0") {
+    rep = 2;
+    const couple = [...state.couples].filter((c) => c.status !== "已分手").sort((x, y) => x.bond - y.bond)[0];
+    if (couple) {
+      couple.bond = Math.min(100, couple.bond + 8);
+      addLetter(state, couple.id, "regular-thanks", `${couple.a.name} 与 ${couple.b.name} 的感谢信`,
+        "红娘，今天路过店里，想起当初就是你把我们介绍给彼此。谢谢你没有乱点鸳鸯谱，也谢谢你一直惦记着我们。");
+      result = `你陪 ${couple.a.name} 和 ${couple.b.name} 聊了聊，他们羁绊 +8，还留下一封感谢信。`;
+    } else result = "老客户们聊得很开心，口碑 +2。";
+  }
+  else if (key === "regular:0:1") { state.arrivalCredit = Math.min(2, state.arrivalCredit + 0.5); allPatience(-1); result = "老客户帮忙转介绍，客流进度 +0.5；屋里客户被冷落，耐心各 -1。"; }
+  else if (key === "regular:1:0") {
+    rep = 4;
+    const couple = state.couples.find((c) => c.status === "已结婚") ?? state.couples[0];
+    if (couple)
+      addLetter(state, couple.id, "invite-wall", `${couple.a.name} 与 ${couple.b.name} 的喜帖`,
+        "谨定良辰，喜结连理。红娘请上座——没有你，就没有我们。喜糖管够，红包也管够。");
+    result = unlockDecor("inviteWall", "喜帖墙") + " 喜帖收进收藏，去相册里看。";
+  }
+  else if (key === "regular:1:1") {
+    for (const k of ["eye", "talk", "thread", "soothe"] as const)
+      if (state.skillReadyDay[k] > state.day) state.skillReadyDay[k] = Math.max(state.day, state.skillReadyDay[k] - 2);
+    result = "红娘笔记写完，全部技能冷却 -2 天。";
+  }
+  else if (key === "regular:2:0") { rep = 8; result = unlockDecor("legacyWall", "姻缘墙专区"); }
+  else if (key === "regular:2:1") {
+    rep = 6;
+    const couple = state.couples[0];
+    if (couple)
+      addLetter(state, couple.id, "joint-thanks", "老客户们的联名感谢信",
+        "我们凑的钱你捐给了公益牵线，帮更多人找到对象。这份心意，比挂在墙上还亮。——你撮合过的大家");
+    result = "老客户们的钱捐给了公益牵线，口碑 +6，还收到一封联名感谢信。";
+  }
+  state.reputation += rep;
+  addLog(state, `📖 剧情「${scene.title}」：${choice.label}`, "good");
+  return envelope(state, {
+    title: `📖 ${scene.title}`,
+    text: `${result}（花了 ${choice.cost} 金币，周期目标 +1 点）这条剧情进度 ${stage + 1}/3。`,
+    kind: "good",
+    fx: "sparkle",
+    coins: -choice.cost,
+    rep,
+  });
+}
+
+// One-click todo processing: only mechanical claims (daily goal, period
+// tiers, due follow-ups, unread letters). Decisions — sign, goal pick,
+// story choices — stay with the player. Every item is itemized.
+export function processTodos(state: GameState): Envelope {
+  const lines: string[] = [];
+  let coins = 0;
+  let rep = 0;
+  syncPeriods(state);
+  if (state.dailyGoal && state.dailyGoal.day === state.day && !state.dailyGoal.claimed) {
+    const def = DAILY_GOALS.find((g) => g.id === state.dailyGoal?.id);
+    if (def && state.dailyGoal.progress >= def.target) {
+      const env = claimDailyGoal(state);
+      coins += env.notice?.coins ?? 0;
+      rep += env.notice?.rep ?? 0;
+      lines.push(`🎯 今日目标「${def.name}」奖励已领`);
+    }
+  }
+  for (const scope of ["week", "month"] as const) {
+    if (!periodUnlocked(state, scope)) continue;
+    const tiers = scope === "week" ? WEEK_TIERS : MONTH_TIERS;
+    const points = scope === "week" ? state.period.weekPoints : state.period.monthPoints;
+    const claimed = scope === "week" ? state.period.weekClaimed : state.period.monthClaimed;
+    tiers.forEach((tier, i) => {
+      if (points >= tier.points && !claimed.includes(i)) {
+        const line = payPeriodTier(state, scope, i);
+        coins += tier.coins;
+        rep += tier.rep;
+        lines.push(`📅 ${line}`);
+      }
+    });
+  }
+  const dueTotal =
+    state.couples.filter((c) => c.stage < 3 && state.day >= c.matchedDay + (FOLLOWUP_DAYS[c.stage] ?? 9999)).length +
+    state.buddies.filter((bd) => bd.stage < 3 && state.day >= bd.swornDay + (FOLLOWUP_DAYS[bd.stage] ?? 9999)).length;
+  if (dueTotal > 0) {
+    if (state.slotsLeft >= 2 && !state.pendingBuddyEvent) {
+      try {
+        const env = claimAllFollowups(state);
+        coins += env.notice?.coins ?? 0;
+        rep += env.notice?.rep ?? 0;
+        lines.push(`💌 到期回访已结算（占 2 时段）：${env.notice?.text ?? ""}`);
+      } catch {
+        lines.push("💌 回访暂时领不了（先处理眼前的事件）");
+      }
+    } else {
+      lines.push(`💌 ${dueTotal} 对回访到期，但时段不够 2 个或有事件待处理，先留着`);
+    }
+  }
+  const unread = state.letters.filter((l) => !l.read);
+  if (unread.length > 0) {
+    for (const letter of unread) letter.read = true;
+    lines.push(`✉️ ${unread.length} 封信已标记已读（去情侣页相册慢慢看）`);
+  }
+  const streakClaimable = STREAK_MILESTONES.find(
+    (m) => state.opening.streak >= m.at && !state.opening.claimedMilestones.includes(m.at),
+  );
+  if (streakClaimable) {
+    const env = claimStreakMilestone(state, streakClaimable.at);
+    coins += env.notice?.coins ?? 0;
+    rep += env.notice?.rep ?? 0;
+    lines.push(`🔥 连营里程碑「${streakClaimable.label}」奖励已领`);
+  }
+  if (lines.length === 0) throw new Error("现在没有可一键处理的待办（抽签、选目标、剧情选择需要你亲自决定）");
+  return envelope(state, {
+    title: "⚡ 待办处理完成",
+    text: lines.join("；") + "。",
+    kind: "good",
+    fx: "sparkle",
+    coins,
+    rep,
+  });
+}
+
+export function ackRetention(state: GameState, kind: string): Envelope {
+  if (kind === "offline") state.pendingOffline = null;
+  else if (kind === "promotion") state.pendingPromotion = "";
+  else if (kind === "unlocks") state.pendingUnlocks = [];
+  else throw new Error("没有这个提示");
+  return envelope(state, null);
+}
+
+// Offline cat bonus: real elapsed time since the last open, capped hard
+// (min 2h away, max 48h counted, max 120 coins) so refreshing or
+// leaving the tab open can never farm it.
+export function applyOffline(state: GameState, nowMs: number): boolean {
+  if (!state.lastSeenAt) {
+    state.lastSeenAt = nowMs;
+    return true;
+  }
+  const elapsedHours = (nowMs - state.lastSeenAt) / 3600000;
+  state.lastSeenAt = nowMs;
+  if (elapsedHours < 2 || !state.hasCat || state.pendingOffline) return true;
+  const countedHours = Math.min(48, Math.floor(elapsedHours));
+  const bonusCap = state.story.decor.includes("catBowl") ? 150 : 120;
+  const gross = Math.min(bonusCap, 10 + countedHours * 2);
+  const net = Math.max(0, gross - 10); // cat food for the shift
+  if (net <= 0) return true;
+  state.coins += net;
+  state.stats.earned += net;
+  state.stats.offlineEarned += net;
+  state.pendingOffline = { coins: net, hours: countedHours, gross };
+  addLog(state, `🐱 你不在店里时，店猫招呼了路过的客人，留下 ${net} 金币小费`, "money");
+  return true;
 }
 
 export function assignStaff(state: GameState, kind: string, role: string): Envelope {
@@ -951,9 +1820,11 @@ export function talkCostOf(
   const sensitive = topic === client.sensitiveTopic && topic !== "heart";
   // Staff assigned to 打听 today softens the interrogation cost.
   const scout = state ? staffRoleActive(state, "scout") : false;
-  const patience = Math.max(0, [0, 1, 3, 5, 7][n]! + (key ? 1 : 0) - (scout ? 1 : 0));
+  const trustSign = state ? activeSign(state)?.id === "trust" : false;
+  const patience = Math.max(0, [0, 1, 3, 5, 7][n]! + (key ? 1 : 0) - (scout ? 1 : 0) - (trustSign ? 1 : 0));
   let trust = sensitive ? -(8 + 4 * n) : [3, 0, -6, -10, -12][n]!;
   if (scout && sensitive) trust = Math.ceil(trust / 2);
+  if (trustSign) trust = trust > 0 ? trust + 2 : Math.ceil(trust / 2);
   return { slots: n >= 2 ? 2 : 1, patience, trust, sensitive, key };
 }
 
@@ -976,8 +1847,9 @@ export type ClientOverrides = {
   quote?: string;
 };
 
-export function portraitPoolSize(age: number): number {
-  return age >= 40 ? 4 : 18;
+export function portraitPoolSize(age: number, gender: "男" | "女" = "女"): number {
+  // f11 is male: young women have 17 portraits, young men 19.
+  return age >= 40 ? 4 : gender === "女" ? 17 : 19;
 }
 function nameHash(name: string): number {
   let h = 2166136261;
@@ -996,8 +1868,9 @@ export function pickPortrait(
   taken: Set<number>,
   age: number,
   name: string,
+  gender: "男" | "女" = "女",
 ): number {
-  const size = portraitPoolSize(age);
+  const size = portraitPoolSize(age, gender);
   const start = nameHash(name) % size;
   for (let i = 0; i < size; i++) {
     const idx = (start + i) % size;
@@ -1193,6 +2066,7 @@ export function makeClient(state: GameState, forceVip = false, over: ClientOverr
           ),
           age,
           name,
+          gender,
         ),
       };
     })(),
@@ -1212,6 +2086,20 @@ export function newGame(): GameState {
     staffAssignment: { eye: "", talk: "" },
     staffAssignmentDay: 0,
     dailyGoal: null,
+    portraitFixV1: true,
+    opening: { day: 0, signId: "", streak: 0, bestStreak: 0, lastOpenDay: 0, claimedMilestones: [] },
+    combo: { count: 0, best: 0, lastSuccessDay: 0 },
+    period: { weekIndex: 0, weekPoints: 0, weekClaimed: [], monthIndex: 0, monthPoints: 0, monthClaimed: [] },
+    rankSeen: 0,
+    pendingPromotion: "",
+    letters: [],
+    blessedAnniversaries: [],
+    wallMilestones: [],
+    story: { azhen: 0, cat: 0, regular: 0, decor: [] },
+    unlockedSeen: ["sign", "rank"],
+    pendingUnlocks: [],
+    lastSeenAt: 0,
+    pendingOffline: null,
     skillReadyDay: { eye: 0, talk: 0, thread: 0, soothe: 0 },
     goldTongueDay: 0,
     threadBoostDay: 0,
@@ -1233,7 +2121,7 @@ export function newGame(): GameState {
     stats: {
       attempts: 0, successes: 0, failures: 0, married: 0, babies: 0, breakups: 0,
       earned: 0, followups: 0, chats: 0, datesPlanned: 0, quarrelsResolved: 0,
-      eventsHeld: 0, secondGen: 0, buddies: 0, bestWingman: 0, doubleHappiness: 0, donated: 0, commissionsDone: 0, premiumSold: 0, clientsLeft: 0, goalsDone: 0, skillsUsed: 0, negotiations: 0, rescues: 0, remedies: 0,
+      eventsHeld: 0, secondGen: 0, buddies: 0, bestWingman: 0, doubleHappiness: 0, donated: 0, commissionsDone: 0, premiumSold: 0, clientsLeft: 0, goalsDone: 0, skillsUsed: 0, negotiations: 0, rescues: 0, remedies: 0, signsDrawn: 0, lettersReceived: 0, blessings: 0, storyChoices: 0, offlineEarned: 0, periodClaims: 0,
     },
     triedPairs: [],
     pendingEvent: null,
@@ -1563,7 +2451,15 @@ export function feeOf(state: GameState, score: number, a: Client, b: Client, pla
   const vipMul = a.vip || b.vip ? 1.5 : 1;
   const pricing = PRICING_TIERS.find((t) => t.id === state.pricing) ?? PRICING_TIERS[1];
   return Math.round(
-    (60 + score * 1.6) * mul * vipMul * planFeeMul * (state.staff.eye ? 1.1 : 1) * pricing.feeMul,
+    (60 + score * 1.6) *
+      mul *
+      vipMul *
+      planFeeMul *
+      (state.staff.eye ? 1.1 : 1) *
+      pricing.feeMul *
+      signFeeMul(state) *
+      rankOf(state).feeMul *
+      (state.story.decor.includes("azhenLedger") ? 1.02 : 1),
   );
 }
 
@@ -1958,7 +2854,23 @@ export function envelope(
     const [x, y] = key.split("|");
     return !!x && !!y && inShop.has(x) && inShop.has(y);
   });
-  return { state, pairs: allPairs(state), notice, hint, goalOffers: dailyGoalOffers(state) };
+  syncPeriods(state);
+  syncUnlocks(state);
+  const rank = rankOf(state);
+  if (rank.index > state.rankSeen) {
+    state.rankSeen = rank.index;
+    state.pendingPromotion = rank.name;
+    addLog(state, `🎖️ 红娘晋升为「${rank.name}」`, "good");
+  }
+  return {
+    state,
+    pairs: allPairs(state),
+    notice,
+    hint,
+    goalOffers: dailyGoalOffers(state),
+    signOffers: signOffersOf(state),
+    tomorrowPreview: tomorrowPreviewOf(state),
+  };
 }
 
 // ---------- Commission negotiation & failure remedy ----------
@@ -2575,7 +3487,7 @@ function settleIntroduce(
     0.98,
     Math.max(
       0.03,
-      0.08 + (effective / 100) * 0.85 + (wingman ? 0.1 : 0) + atmosphere + talkBoost + festivalBoost + pkgBoost + pricingPicky + trustAdj + threadBoost + (ctx.rematchUsed ? 0.05 : 0),
+      0.08 + (effective / 100) * 0.85 + (wingman ? 0.1 : 0) + atmosphere + talkBoost + festivalBoost + pkgBoost + pricingPicky + trustAdj + threadBoost + (ctx.rematchUsed ? 0.05 : 0) + signSuccessAdj(state) + rankOf(state).successAdj,
     ),
   );
   const success = !ctx.forceFail && Math.random() < chance;
@@ -2609,6 +3521,7 @@ function settleIntroduce(
         if (score >= (person.commission.minScore ?? 0)) {
           coins += person.commission.bounty;
           state.stats.commissionsDone += 1;
+          bumpPeriod(state, 2);
           bumpGoal(state, "commission1");
           extraLines.push(`📋 ${person.name} 的限时委托完成，赏金 +${person.commission.bounty} 金币！`);
           addLog(state, `📋 完成 ${person.name} 的委托，赏金 +${person.commission.bounty} 金币`, "money");
@@ -2659,6 +3572,20 @@ function settleIntroduce(
     bumpGoal(state, "match1");
     bumpGoal(state, "earn300", coins);
     if (a.patience <= 7 || b.patience <= 7) bumpGoal(state, "rescue1");
+    bumpPeriod(state, 3);
+    state.combo.count += 1;
+    state.combo.best = Math.max(state.combo.best, state.combo.count);
+    state.combo.lastSuccessDay = state.day;
+    const comboBonus = comboBonusFor(state.combo.count);
+    if (comboBonus.coins > 0) {
+      coins += comboBonus.coins;
+      rep += comboBonus.rep;
+      extraLines.push(
+        `🔥 牵线 ${state.combo.count} 连胜！连胜奖励 +${comboBonus.coins} 金币${comboBonus.rep ? `、口碑 +${comboBonus.rep}` : ""}（封顶 60 金币，下一场失败连胜清零）`,
+      );
+    } else if (state.combo.count === 1) {
+      extraLines.push("🔥 连胜开始：下一对再成就是 2 连胜，奖励 +15 金币，失败清零。");
+    }
     state.coins += coins;
     state.reputation += rep;
     state.stats.successes += 1;
@@ -2688,13 +3615,16 @@ function settleIntroduce(
       status: "热恋中",
       history: [{ day: state.day, label: "牵线成功", text: successLine, coins, rep }],
     });
+    const wallLine = checkWallMilestones(state);
+    if (wallLine) extraLines.push(`🧱 合影贴上姻缘墙。${wallLine}。`);
+    else extraLines.push("📸 合影卡已收进情侣相册，姻缘墙又满了一格。");
     addLog(state, `🎉 ${a.name} ❤ ${b.name} 牵线成功（契合度 ${score}），介绍费 +${coins} 金币`, "money");
     maybeEvent(state, 0.12);
     return envelope(state, {
-      title: "牵线成功！",
+      title: state.combo.count >= 2 ? `🔥 ${state.combo.count} 连胜 · 牵线成功！` : "牵线成功！",
       text: `${a.name} 和 ${b.name} 在${plan.icon}${plan.name}见面，${successLine} 契合度 ${score}（最合拍：${strongest?.label} ${strongest?.score}；最需磨合：${weakest?.label} ${weakest?.score}）。${payLine}，介绍费 +${coins} 金币。${extraNotes.length ? extraNotes.join(" ") + " " : ""}一个月后记得回访他们。${extraLines.length > 0 ? " " + extraLines.join(" ") : ""}`,
       kind: "good",
-      fx: "hearts",
+      fx: state.combo.count >= 2 ? "combo" : "hearts",
       coins: coins - playerCost,
       rep,
     });
@@ -2739,6 +3669,8 @@ function settleIntroduce(
     return envelope(state, null);
   }
   state.stats.failures += 1;
+  const brokenCombo = state.combo.count;
+  state.combo.count = 0;
   const soft = !!ctx.softFail;
   const repLoss = !soft && score < 40 ? 1 : 0;
   state.reputation = Math.max(0, state.reputation - repLoss);
@@ -2774,7 +3706,7 @@ function settleIntroduce(
   addLog(state, `💔 ${a.name} 和 ${b.name} 没看对眼（契合度 ${score}，短板：${weakest?.label}）`, "bad");
   return envelope(state, {
     title: "没成……",
-    text: `${a.name} 和 ${b.name} 在${plan.icon}${plan.name}见面，${pickFresh(state, FAIL_LINES, "fail")} 复盘：六维里「${weakest?.label}」最低（${weakest?.score}）${weakestReason ? `——${weakestReason}` : ""}。${payLine}${planningFee ? `，策划费到账 +${planningFee} 金币` : ""}。${extraNotes.length ? extraNotes.join(" ") + " " : ""}${soft ? `你及时止损换人再约：两人耐心各 -1、信任各 -2，${rematchName} 获得优先再约（下次介绍省 1 时段、成功率 +5%）。` : "失败让两人耐心各 -3、信任各 -5。"}${repLoss ? "口碑 -1。" : ""}两人记住了这次栽在「${weakest?.label}」，下次同类短板更敏感——可以在客户卡上道歉补偿或优先换人。${failLeft.text}${failLeft.text ? "" : "两人还在店里，换个更合拍的对象再试试。"}`,
+    text: `${a.name} 和 ${b.name} 在${plan.icon}${plan.name}见面，${pickFresh(state, FAIL_LINES, "fail")} 复盘：六维里「${weakest?.label}」最低（${weakest?.score}）${weakestReason ? `——${weakestReason}` : ""}。${payLine}${planningFee ? `，策划费到账 +${planningFee} 金币` : ""}。${extraNotes.length ? extraNotes.join(" ") + " " : ""}${soft ? `你及时止损换人再约：两人耐心各 -1、信任各 -2，${rematchName} 获得优先再约（下次介绍省 1 时段、成功率 +5%）。` : "失败让两人耐心各 -3、信任各 -5。"}${repLoss ? "口碑 -1。" : ""}两人记住了这次栽在「${weakest?.label}」，下次同类短板更敏感——可以在客户卡上道歉补偿或优先换人。${brokenCombo >= 2 ? `🔥 ${brokenCombo} 连胜就此中断，连胜奖励清零，下一对重新攒。` : brokenCombo === 1 ? "连胜还没热起来就断了，下一对重新开始。" : ""}${failLeft.text}${failLeft.text ? "" : "两人还在店里，换个更合拍的对象再试试。"}`,
     kind: "bad",
     fx: "rain",
     coins: planningFee - playerCost,
@@ -2992,6 +3924,7 @@ export function advanceTime(state: GameState, days: number): Envelope {
         // Achieved but unclaimed: pay it out instead of letting the
         // reward evaporate overnight.
         state.dailyGoal.claimed = true;
+        bumpPeriod(state, 1);
         state.coins += def.rewardCoins;
         state.reputation += def.rewardRep;
         if (def.rewardCoins > 0) state.stats.earned += def.rewardCoins;
@@ -3085,7 +4018,10 @@ export function advanceTime(state: GameState, days: number): Envelope {
   }
 
   // Unlocked buddy decor （义气堂 / 姐妹下午茶角） quietly builds reputation.
-  const decorCount = (state.decor.yiqiHall ? 1 : 0) + (state.decor.teaCorner ? 1 : 0);
+  const decorCount =
+    (state.decor.yiqiHall ? 1 : 0) +
+    (state.decor.teaCorner ? 1 : 0) +
+    Math.min(3, state.story.decor.length);
   if (rentPeriods > 0 && decorCount > 0) {
     state.reputation += rentPeriods * decorCount;
     notes.push(`店里装饰招人喜欢，口碑 +${rentPeriods * decorCount}`);
@@ -3172,6 +4108,14 @@ export function advanceTime(state: GameState, days: number): Envelope {
   // escalation resets. Unused slots do not carry over.
   state.slotsLeft = maxSlots(state);
   for (const c of state.clients) c.talksToday = 0;
+  syncPeriods(state, notes);
+  if (state.combo.count > 0 && state.day - state.combo.lastSuccessDay > 14) {
+    notes.push(`🔥 ${state.combo.count} 连胜放凉了（14 天没撮合成功），连胜清零`);
+    state.combo.count = 0;
+  }
+  if (state.opening.day !== state.day) {
+    notes.push(`🎴 新的一天开店，先抽今日运势签（连营 ${state.opening.streak} 天，断签不清零）`);
+  }
 
   const dueCount = state.couples.filter(
     (c) => c.stage < 3 && state.day >= c.matchedDay + (FOLLOWUP_DAYS[c.stage] ?? 9999),
@@ -3193,7 +4137,9 @@ export function advanceTime(state: GameState, days: number): Envelope {
 
   return envelope(state, {
     title: `第 ${state.day} 天`,
-    text: notes.length > 0 ? notes.join("；") + "。" : "平平无奇的一天，店里岁月静好。",
+    text:
+      (notes.length > 0 ? notes.join("；") + "。" : "平平无奇的一天，店里岁月静好。") +
+      ` 🔭 明日预告：${tomorrowPreviewOf(state).lines.slice(0, 3).join("；")}。`,
     kind: dueCount > 0 || dueBuddyCount > 0 ? "good" : "info",
     fx: dueCount > 0 || dueBuddyCount > 0 ? "sparkle" : "none",
     // Report the real net change (rent, awards, cat/decor reputation…),
@@ -3263,6 +4209,7 @@ export function claimFollowup(state: GameState, coupleId: string, free = false):
   if (state.staff.talk && !outcome.breakup) outcome.rep += 1;
   if (staffRoleActive(state, "couples") && !outcome.breakup) outcome.rep += 1;
   bumpGoal(state, "followup1");
+  bumpPeriod(state, 1);
   const rawCoins = outcome.coins > 0 ? Math.round(outcome.coins * levelInfo(state.level).rewardMul) : outcome.coins;
   // Refunds can't take more than the till actually holds; report the real amount.
   const coins = Math.max(rawCoins, -state.coins);
@@ -3293,6 +4240,24 @@ export function claimFollowup(state: GameState, coupleId: string, free = false):
     state.pendingCoupleEvent = null;
   }
 
+  let letterLine = "";
+  if (!outcome.breakup) {
+    letterLine = addLetter(
+      state,
+      couple.id,
+      outcome.married ? "invite" : outcome.baby ? "baby-thanks" : `thanks-${couple.stage}`,
+      outcome.married
+        ? `${couple.a.name} 与 ${couple.b.name} 的喜帖`
+        : outcome.baby
+          ? `${couple.a.name} 与 ${couple.b.name} 的宝宝感谢信`
+          : `${couple.a.name} 与 ${couple.b.name} 的感谢信`,
+      outcome.married
+        ? "谨定良辰，喜结连理。红娘请上座——没有你，就没有我们。喜糖管够，红包也管够。"
+        : outcome.baby
+          ? "宝宝的小名叫「红线」。等 TA 长大，也来找你介绍对象——这缘分，传下去。"
+          : `红娘，${label}收到你的惦记了。我们过得很好，谢谢你当初没有乱点鸳鸯谱。`,
+    );
+  }
   addLog(
     state,
     `${outcome.breakup ? "💔" : "💌"} ${label}：${couple.a.name} ❤ ${couple.b.name} ${outcome.status}（${coins >= 0 ? "+" : ""}${coins} 金币）`,
@@ -3301,9 +4266,12 @@ export function claimFollowup(state: GameState, coupleId: string, free = false):
 
   return envelope(state, {
     title: `${label}：${outcome.status}`,
-    text: outcome.text,
+    text:
+      outcome.text +
+      (outcome.breakup ? "" : " ✉️ 一封信收进情侣相册，去翻翻吧。") +
+      (letterLine ? ` ${letterLine}。` : ""),
     kind: outcome.breakup ? "bad" : "good",
-    fx: outcome.breakup ? "rain" : outcome.married || outcome.baby ? "hearts" : "sparkle",
+    fx: outcome.breakup ? "rain" : outcome.married || outcome.baby ? "letter" : "sparkle",
     coins,
     rep: outcome.rep,
   });
@@ -3420,6 +4388,7 @@ export function claimBuddyFollowup(state: GameState, buddyId: string, free = fal
   const dueDay = buddy.swornDay + (FOLLOWUP_DAYS[buddy.stage] ?? 9999);
   if (state.day < dueDay) throw new Error(`还没到回访时间（第 ${dueDay} 天）`);
   if (!free) spendSlots(state, 1, "处理回访");
+  bumpPeriod(state, 1);
 
   const label = FOLLOWUP_LABELS[buddy.stage] ?? "回访";
   const names = `${buddy.a.name} 和 ${buddy.b.name}`;
@@ -3588,7 +4557,7 @@ export function upgrade(state: GameState): Envelope {
 }
 
 export function buyHint(state: GameState): Envelope {
-  const cost = state.staff.eye ? 0 : 25;
+  const cost = state.staff.eye || activeSign(state)?.id === "insight" ? 0 : 25;
   if (state.coins < cost) throw new Error(`金币不够，月老提示需要 ${cost} 金币`);
   // 月老只牵男女红线：hint never recommends a same-gender pair. Rank by
   // the true score (that's what you're paying for) but only quote the
@@ -3627,7 +4596,7 @@ export function buyHint(state: GameState): Envelope {
     {
       title: "月老托梦",
       text:
-        (state.staff.eye ? "阿珍一眼看穿：" : "月老眯着眼说：") +
+        (state.staff.eye ? "阿珍一眼看穿：" : activeSign(state)?.id === "insight" ? "明镜签照得透亮，月老说：" : "月老眯着眼说：") +
         (best.score >= 55
           ? `「${a.name} 和 ${b.name}，红线都快打结了，契合度${best.approx ? "约" : ""} ${best.shown}，还不快介绍！」`
           : `「眼下最合拍的是 ${a.name} 和 ${b.name}，契合度${best.approx ? "约" : ""}也只有 ${best.shown}。缘分未到，硬凑容易砸口碑，不如推进时间等新客户。」`),
@@ -4287,7 +5256,7 @@ export function sanitizeState(raw: unknown): GameState | null {
       age: clampInt(c.age, 28, 16, 95),
       revealed: clampInt(c.revealed, 0, 0, 2),
       maxPatience,
-      patience: clampInt(c.patience, maxPatience, 1, maxPatience),
+      patience: clampInt(c.patience, maxPatience, 1, maxPatience + 5),
     };
   });
   const couples = dedupeById(parseList(obj.couples, coupleSchema)).map((c) => ({
@@ -4306,20 +5275,36 @@ export function sanitizeState(raw: unknown): GameState | null {
   // client gets a pool index nobody else in the shop shares; archives
   // keep theirs, with buddy pairs checked against each other.
   {
+    // f11 self-heal (once, gated by portraitFixV1): f11 is a male
+    // portrait that sat at index 10 of the young-female pool. Women
+    // above it shift down one to keep their exact face; the woman who
+    // had f11 gets a fresh female portrait from the dedupe below.
+    if (obj.portraitFixV1 !== true) {
+      const remapFemale = (person: { gender: string; age: number; appearance: { portrait: number } }) => {
+        if (person.gender !== "女" || person.age >= 40) return;
+        if (person.appearance.portrait > 10) person.appearance = { ...person.appearance, portrait: person.appearance.portrait - 1 };
+        else if (person.appearance.portrait === 10) person.appearance = { ...person.appearance, portrait: -1 };
+      };
+      clients.forEach(remapFemale);
+      for (const pair of [...couples, ...buddies]) {
+        remapFemale(pair.a);
+        remapFemale(pair.b);
+      }
+    }
     const takenByBucket = new Map<string, Set<number>>();
     for (const c of clients) {
       const bucket = `${c.gender}:${c.age >= 40 ? "mature" : "young"}`;
       const taken = takenByBucket.get(bucket) ?? new Set<number>();
       takenByBucket.set(bucket, taken);
-      const size = portraitPoolSize(c.age);
+      const size = portraitPoolSize(c.age, c.gender);
       if (c.appearance.portrait < 0 || c.appearance.portrait >= size || taken.has(c.appearance.portrait)) {
-        c.appearance = { ...c.appearance, portrait: pickPortrait(taken, c.age, c.name) };
+        c.appearance = { ...c.appearance, portrait: pickPortrait(taken, c.age, c.name, c.gender) };
       }
       taken.add(c.appearance.portrait);
     }
     for (const pair of [...couples, ...buddies]) {
       for (const person of [pair.a, pair.b]) {
-        const size = portraitPoolSize(person.age);
+        const size = portraitPoolSize(person.age, person.gender);
         if (person.appearance.portrait < 0 || person.appearance.portrait >= size) {
           person.appearance = {
             ...person.appearance,
@@ -4338,6 +5323,7 @@ export function sanitizeState(raw: unknown): GameState | null {
             new Set([pair.a.appearance.portrait]),
             pair.b.age,
             pair.b.name,
+            pair.b.gender,
           ),
         };
       }
@@ -4377,7 +5363,31 @@ export function sanitizeState(raw: unknown): GameState | null {
     ? EVENTS.find((e) => e.id === pendingEventRaw.data.id)
     : undefined;
 
-  const idSuffixes = [...clients, ...couples, ...buddies, ...log].map((item) => {
+  const openingRaw = (obj.opening && typeof obj.opening === "object" ? obj.opening : {}) as Record<string, unknown>;
+  const comboRaw = (obj.combo && typeof obj.combo === "object" ? obj.combo : {}) as Record<string, unknown>;
+  const periodRaw = (obj.period && typeof obj.period === "object" ? obj.period : {}) as Record<string, unknown>;
+  const storyRaw = (obj.story && typeof obj.story === "object" ? obj.story : {}) as Record<string, unknown>;
+  const letters = dedupeById(
+    parseList(
+      obj.letters,
+      z.object({
+        id: z.string(),
+        coupleId: z.string().default(""),
+        day: z.number().int(),
+        kind: z.string(),
+        title: z.string(),
+        text: z.string(),
+        read: z.boolean().default(false),
+      }),
+    ),
+  ).slice(0, 80);
+  const pendingOfflineParsed = z
+    .object({ coins: z.number().int(), hours: z.number().int(), gross: z.number().int() })
+    .nullable()
+    .safeParse(obj.pendingOffline ?? null);
+  const day = clampInt(obj.day, 1, 1, Number.MAX_SAFE_INTEGER);
+
+  const idSuffixes = [...clients, ...couples, ...buddies, ...log, ...letters].map((item) => {
     const match = /(\d+)$/.exec(item.id);
     return match ? Number(match[1]) : 0;
   });
@@ -4387,7 +5397,7 @@ export function sanitizeState(raw: unknown): GameState | null {
     coins: clampInt(obj.coins, fresh.coins, 0, Number.MAX_SAFE_INTEGER),
     reputation: clampInt(obj.reputation, fresh.reputation, 0, Number.MAX_SAFE_INTEGER),
     level,
-    day: clampInt(obj.day, 1, 1, Number.MAX_SAFE_INTEGER),
+    day,
     clients,
     couples,
     buddies,
@@ -4408,6 +5418,59 @@ export function sanitizeState(raw: unknown): GameState | null {
             ...goalParsed.data,
             progress: clampInt(goalParsed.data.progress, 0, 0, 100000),
             seen: goalParsed.data.seen.slice(0, 20),
+          }
+        : null,
+    portraitFixV1: true,
+    opening: {
+      day: clampInt(openingRaw.day, 0, 0, Number.MAX_SAFE_INTEGER),
+      signId: SIGNS.some((x) => x.id === openingRaw.signId) ? (openingRaw.signId as string) : "",
+      streak: clampInt(openingRaw.streak, 0, 0, 100000),
+      bestStreak: clampInt(openingRaw.bestStreak, 0, 0, 100000),
+      lastOpenDay: clampInt(openingRaw.lastOpenDay, 0, 0, Number.MAX_SAFE_INTEGER),
+      claimedMilestones: [...new Set(parseList(openingRaw.claimedMilestones, z.number().int()))].filter((at) =>
+        STREAK_MILESTONES.some((m) => m.at === at),
+      ),
+    },
+    combo: {
+      count: clampInt(comboRaw.count, 0, 0, 100000),
+      best: clampInt(comboRaw.best, 0, 0, 100000),
+      lastSuccessDay: clampInt(comboRaw.lastSuccessDay, 0, 0, Number.MAX_SAFE_INTEGER),
+    },
+    period: {
+      weekIndex: clampInt(periodRaw.weekIndex, Math.floor((day - 1) / 7), 0, Number.MAX_SAFE_INTEGER),
+      weekPoints: clampInt(periodRaw.weekPoints, 0, 0, 100000),
+      weekClaimed: [...new Set(parseList(periodRaw.weekClaimed, z.number().int()))].filter((i) => i >= 0 && i < WEEK_TIERS.length),
+      monthIndex: clampInt(periodRaw.monthIndex, Math.floor((day - 1) / 30), 0, Number.MAX_SAFE_INTEGER),
+      monthPoints: clampInt(periodRaw.monthPoints, 0, 0, 100000),
+      monthClaimed: [...new Set(parseList(periodRaw.monthClaimed, z.number().int()))].filter((i) => i >= 0 && i < MONTH_TIERS.length),
+    },
+    rankSeen: clampInt(obj.rankSeen, 0, 0, RANKS.length - 1),
+    pendingPromotion: typeof obj.pendingPromotion === "string" ? obj.pendingPromotion : "",
+    letters,
+    blessedAnniversaries: [...new Set(parseList(obj.blessedAnniversaries, z.string()))].slice(-200),
+    wallMilestones: [...new Set(parseList(obj.wallMilestones, z.number().int()))].filter((at) => [5, 15, 30, 60].includes(at)),
+    story: {
+      azhen: clampInt(storyRaw.azhen, 0, 0, 3),
+      cat: clampInt(storyRaw.cat, 0, 0, 3),
+      regular: clampInt(storyRaw.regular, 0, 0, 3),
+      decor: [...new Set(parseList(storyRaw.decor, z.string()))].filter((id) =>
+        ["azhenLedger", "catCushion", "catBowl", "catWall", "inviteWall", "legacyWall"].includes(id),
+      ),
+    },
+    unlockedSeen: [...new Set(parseList(obj.unlockedSeen, z.string()))].filter((id) =>
+      UNLOCK_DEFS.some((u) => u.id === id),
+    ),
+    pendingUnlocks: [...new Set(parseList(obj.pendingUnlocks, z.string()))].slice(0, 10),
+    lastSeenAt:
+      typeof obj.lastSeenAt === "number" && Number.isFinite(obj.lastSeenAt) && obj.lastSeenAt > 0
+        ? obj.lastSeenAt
+        : 0,
+    pendingOffline:
+      pendingOfflineParsed.success && pendingOfflineParsed.data
+        ? {
+            coins: clampInt(pendingOfflineParsed.data.coins, 0, 0, 150),
+            hours: clampInt(pendingOfflineParsed.data.hours, 0, 0, 48),
+            gross: clampInt(pendingOfflineParsed.data.gross, 0, 0, 160),
           }
         : null,
     skillReadyDay: {
@@ -4464,6 +5527,12 @@ export function sanitizeState(raw: unknown): GameState | null {
       negotiations: clampInt(statsRaw.negotiations, 0, 0, Number.MAX_SAFE_INTEGER),
       rescues: clampInt(statsRaw.rescues, 0, 0, Number.MAX_SAFE_INTEGER),
       remedies: clampInt(statsRaw.remedies, 0, 0, Number.MAX_SAFE_INTEGER),
+      signsDrawn: clampInt(statsRaw.signsDrawn, 0, 0, Number.MAX_SAFE_INTEGER),
+      lettersReceived: clampInt(statsRaw.lettersReceived, 0, 0, Number.MAX_SAFE_INTEGER),
+      blessings: clampInt(statsRaw.blessings, 0, 0, Number.MAX_SAFE_INTEGER),
+      storyChoices: clampInt(statsRaw.storyChoices, 0, 0, Number.MAX_SAFE_INTEGER),
+      offlineEarned: clampInt(statsRaw.offlineEarned, 0, 0, Number.MAX_SAFE_INTEGER),
+      periodClaims: clampInt(statsRaw.periodClaims, 0, 0, Number.MAX_SAFE_INTEGER),
     },
     triedPairs: [...new Set(parseList(obj.triedPairs, z.string()))],
     // Rebuild the choice labels from the definition so a stale save can
@@ -4521,6 +5590,21 @@ export function sanitizeState(raw: unknown): GameState | null {
     recentLines: parseList(obj.recentLines, z.string()).slice(-48),
     seq: Math.max(clampInt(obj.seq, 0, 0, Number.MAX_SAFE_INTEGER), ...idSuffixes),
   };
+  // Old saves unlock everything their progress already earns, with one
+  // summary notice; rank likewise starts at the earned title with a
+  // single promotion演出 instead of replaying the whole ladder.
+  if (!Array.isArray(obj.unlockedSeen)) {
+    const available = unlockedIdsOf(state);
+    state.unlockedSeen = available;
+    state.pendingUnlocks = available
+      .filter((id) => id !== "sign" && id !== "rank")
+      .map((id) => UNLOCK_DEFS.find((u) => u.id === id)?.label ?? id);
+  }
+  if (typeof obj.rankSeen !== "number") {
+    const rank = rankOf(state);
+    state.rankSeen = rank.index;
+    if (rank.index > 0) state.pendingPromotion = rank.name;
+  }
   const parsed = stateSchema.safeParse(state);
   return parsed.success ? parsed.data : null;
 }

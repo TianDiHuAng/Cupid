@@ -2,7 +2,16 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { eq } from "drizzle-orm";
 import * as schema from "./schema";
 import {
+  ackRetention,
   advanceTime,
+  applyOffline,
+  blessAnniversary,
+  claimPeriodGoal,
+  claimStreakMilestone,
+  drawSign,
+  processTodos,
+  readLetter,
+  resolveStory,
   assignStaff,
   chooseDailyGoal,
   claimDailyGoal,
@@ -83,7 +92,11 @@ export const Actions = {
     response: envelopeSchema,
     async handler(ctx) {
       const state = await loadState(ctx);
-      return envelope(state);
+      const before = JSON.stringify(state);
+      applyOffline(state, Date.now());
+      const env = envelope(state);
+      if (JSON.stringify(env.state) !== before) await saveState(ctx, env.state);
+      return env;
     },
   }),
 
@@ -341,6 +354,86 @@ export const Actions = {
     response: envelopeSchema,
     async handler(ctx, args) {
       return mutate(ctx, (state) => assignStaff(state, args.kind, args.role));
+    },
+  }),
+
+  drawSign: defineAction({
+    description: "开店抽今日运势签（三选一翻牌，互斥加成各有代价），连营天数加一，断签不清零只暂停。",
+    request: z.object({
+      signId: z.enum(["redThread", "gold", "insight", "trust", "welcome", "calm"]),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => drawSign(state, args.signId));
+    },
+  }),
+
+  claimStreakMilestone: defineAction({
+    description: "领取连营里程碑奖励（3/7/14/30/60/100 天各一次）。",
+    request: z.object({ at: z.number().int() }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => claimStreakMilestone(state, args.at));
+    },
+  }),
+
+  claimPeriodGoal: defineAction({
+    description: "领取周目标或月目标某一档奖励（撮合+3点、委托+2点、回访/今日目标+1点）。",
+    request: z.object({
+      scope: z.enum(["week", "month"]),
+      tierIndex: z.number().int().min(0).max(2),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => claimPeriodGoal(state, args.scope, args.tierIndex));
+    },
+  }),
+
+  readLetter: defineAction({
+    description: "打开一封收藏的感谢信或喜帖阅读。",
+    request: z.object({ letterId: z.string().min(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => readLetter(state, args.letterId));
+    },
+  }),
+
+  blessAnniversary: defineAction({
+    description: "祝福一对情侣的周年纪念日（占1时段、30金币礼物，羁绊+8、口碑+1，对方回赠谢礼与感谢信）。",
+    request: z.object({ coupleId: z.string().min(1) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => blessAnniversary(state, args.coupleId));
+    },
+  }),
+
+  resolveStory: defineAction({
+    description: "推进一条常客剧情线（阿珍/店猫/老客户各三阶段），选项各有金币成本与不同收益，可解锁装饰。",
+    request: z.object({
+      line: z.enum(["azhen", "cat", "regular"]),
+      choiceIndex: z.number().int().min(0).max(1),
+    }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => resolveStory(state, args.line, args.choiceIndex));
+    },
+  }),
+
+  processTodos: defineAction({
+    description: "一键处理全部机械待办（今日目标、周/月目标、到期回访、未读信、连营里程碑），逐项明示；抽签选目标等决策留给玩家。",
+    request: z.object({}),
+    response: envelopeSchema,
+    async handler(ctx) {
+      return mutate(ctx, (state) => processTodos(state));
+    },
+  }),
+
+  ackRetention: defineAction({
+    description: "确认关闭离线收益、晋升或新系统解锁提示。",
+    request: z.object({ kind: z.enum(["offline", "promotion", "unlocks"]) }),
+    response: envelopeSchema,
+    async handler(ctx, args) {
+      return mutate(ctx, (state) => ackRetention(state, args.kind));
     },
   }),
 
