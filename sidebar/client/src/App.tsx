@@ -5,7 +5,7 @@ import { api } from "./api";
 import { portraitSrc } from "./portraits";
 import { ShopScene } from "./scene";
 import {
-  FOLLOWUP_DAYS, FOLLOWUP_LABELS, LEVELS, VENUES,
+  FOLLOWUP_DAYS, FOLLOWUP_DILEMMAS, FOLLOWUP_LABELS, LEVELS, STORY_CHAPTERS, VENUES,
   type ActionResult, type Client, type Envelope, type GameState, type PairInfo, type ViewMode,
 } from "./types";
 
@@ -88,7 +88,7 @@ export function App() {
     queryClient.setQueryData(["game"], env);
     const r = env.result;
     if (!r || !r.title) return;
-    if (["match", "match-fail", "buddy", "buddy-fail", "followup", "followup-bad", "buddy-followup", "buddy-followup-bad", "upgrade"].includes(r.kind)) {
+    if (["match", "match-fail", "buddy", "buddy-fail", "followup", "followup-bad", "buddy-followup", "buddy-followup-bad", "upgrade", "story", "story-event"].includes(r.kind)) {
       setResultModal(r);
       beep(r.tone === "good" ? "good" : r.tone === "bad" ? "bad" : "click");
       if (r.kind === "match" || r.kind === "buddy") setSelected([]);
@@ -403,6 +403,27 @@ export function App() {
 
   const couplesTab = (
     <div className="flex flex-col gap-3">
+      <section aria-label="故事收集册" className="rounded-2xl border border-[var(--gold)]/60 bg-[var(--surface)] p-3 shadow-sm">
+        <h2 className="text-sm font-bold">📖 故事收集册 <span className="font-normal text-[var(--dim)]">（{state.storyBook.length} 篇 · 挖小传、牵线、回访都会续写）</span></h2>
+        {state.storyBook.length === 0 ? (
+          <p className="mt-1.5 text-[13px] leading-snug text-[var(--dim)]">
+            每位客户背后都有三章小传：来历、心结、愿望。去客户档案里花时段深挖，心结能解释雷区，愿望能让约会事半功倍。
+          </p>
+        ) : (
+          <ul className="mt-2 flex max-h-72 flex-col gap-2 overflow-y-auto">
+            {state.storyBook.map((e) => (
+              <li key={e.id} className="flex gap-2 rounded-xl bg-[var(--surface-2)] px-2.5 py-2 text-[13px] leading-snug">
+                <img src={portraitSrc(e.portrait)} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover object-top" />
+                <span>
+                  <span className="block text-[11px] text-[var(--dim)]">第{e.day}天 · {e.name} · {e.chapter}</span>
+                  <span className="font-bold">{e.title}</span>
+                  <span className="block">{e.text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {state.couples.length > 0 && (
         <section aria-label="情侣相册" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
           <h2 className="text-sm font-bold">📸 情侣相册 <span className="font-normal text-[var(--dim)]">（{state.couples.length} 对 · 感谢信 {state.letters.length} 封）</span></h2>
@@ -465,6 +486,7 @@ export function App() {
                       契合 {c.compat} · 在一起 {state.day - c.startDay} 天
                       {c.status === "married" ? " · 已领证" : c.status === "broken" ? " · 已分手" : ""}
                     </p>
+                    <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">📖 {c.storyLine}</p>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-1.5 text-xs">
@@ -481,14 +503,31 @@ export function App() {
                   )}
                 </div>
                 {due && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => act(() => api.claimFollowup({ coupleId: c.id }))}
-                    className="mt-2 w-full rounded-full bg-[var(--accent)] py-2 text-sm font-bold text-white shadow-sm"
-                  >
-                    🧧 领取{FOLLOWUP_LABELS[c.stage]}回访
-                  </button>
+                  <div className="mt-2 rounded-2xl bg-[var(--accent-soft)] px-3 py-2.5">
+                    <p className="text-[13px] font-bold">🧧 {FOLLOWUP_LABELS[c.stage]}回访 · 故事的岔路</p>
+                    <p className="mt-0.5 text-[13px] leading-snug">{FOLLOWUP_DILEMMAS[c.stage]}</p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busy || state.coins < 50}
+                        onClick={() => act(() => api.claimFollowup({ coupleId: c.id, choiceIndex: 0 }))}
+                        className="flex-1 rounded-full bg-[var(--accent)] py-2 text-[13px] font-bold text-white shadow-sm disabled:opacity-45"
+                      >
+                        用心帮忙 🪙50
+                        <span className="block text-[11px] font-normal opacity-85">分手风险大降，红包更厚</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => act(() => api.claimFollowup({ coupleId: c.id, choiceIndex: 1 }))}
+                        className="flex-1 rounded-full bg-[var(--surface)] py-2 text-[13px] font-bold shadow-sm"
+                      >
+                        送祝福不干预
+                        <span className="block text-[11px] font-normal text-[var(--dim)]">尊重边界，口碑 +1</span>
+                      </button>
+                    </div>
+                    {state.coins < 50 && <p className="mt-1 text-center text-[11px] text-[var(--accent)]">金币不够用心帮忙（需 50），可以送祝福</p>}
+                  </div>
                 )}
               </article>
             );
@@ -575,6 +614,7 @@ export function App() {
             [`🔥${state.streak}`, "连续经营"],
             [`⚡${state.bestCombo}`, "最高连击"],
             [`💌${state.letters.length}`, "感谢信"],
+            [`📖${state.stats.stories}`, "挖到小传章节"],
           ].map(([value, label]) => (
             <div key={label} className="rounded-xl bg-[var(--surface-2)] px-1 py-2">
               <p className="text-base font-bold">{value}</p>
@@ -640,7 +680,7 @@ export function App() {
     <nav className="flex gap-1.5" aria-label="页面切换">
       {([
         ["shop", "🏠 店面"],
-        ["couples", `💑 情侣${dueCouples.length + dueBuddies.length ? ` ·${dueCouples.length + dueBuddies.length}` : ""}`],
+        ["couples", `📖 情侣故事${dueCouples.length + dueBuddies.length ? ` ·${dueCouples.length + dueBuddies.length}` : ""}`],
         ["manage", "🧮 经营"],
       ] as const).map(([key, label]) => (
         <button
@@ -714,7 +754,7 @@ export function App() {
                     : "🎯 今日目标还没选，点开挑一个"}
                 </p>
                 <p className="truncate text-[var(--dim)]">
-                  店里 {state.clients.length} 位客户 · 情侣 {state.couples.filter((c) => c.status !== "broken").length} 对
+                  店里 {state.clients.length} 位客户 · 情侣 {state.couples.filter((c) => c.status !== "broken").length} 对 · 📖故事册 {state.storyBook.length} 篇
                   {state.streak > 0 ? ` · 🔥连营${state.streak}天` : ""}
                   {state.combo >= 2 ? ` · ⚡连击×${state.combo}` : ""}
                 </p>
@@ -782,8 +822,33 @@ export function App() {
         </div>
       )}
 
+      {/* story knot event */}
+      {state.storyEvent && !resultModal && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={state.storyEvent.title}>
+          <div className="modal-in w-full max-w-[400px] rounded-3xl bg-[var(--surface)] p-5 shadow-2xl">
+            <p className="text-center text-3xl" aria-hidden="true">📖</p>
+            <h2 className="font-sign mt-1 text-center text-lg font-bold">{state.storyEvent.title}</h2>
+            <p className="mt-2 text-center text-sm leading-relaxed text-[var(--dim)]">{state.storyEvent.body}</p>
+            <div className="mt-4 flex flex-col gap-2">
+              {state.storyEvent.choices.map((choice, i) => (
+                <button
+                  key={choice.label}
+                  type="button"
+                  disabled={busy || (i === 0 && state.coins < 40)}
+                  onClick={() => act(() => api.resolveStoryEvent({ choiceIndex: i }))}
+                  className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-left transition hover:ring-2 hover:ring-[var(--gold)] disabled:opacity-45"
+                >
+                  <span className="block text-sm font-bold">{choice.label}{i === 0 && state.coins < 40 ? "（金币不够）" : ""}</span>
+                  <span className="block text-xs text-[var(--dim)]">{choice.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* random event */}
-      {state.event && !resultModal && (
+      {state.event && !state.storyEvent && !resultModal && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={state.event.title}>
           <div className="modal-in w-full max-w-[400px] rounded-3xl bg-[var(--surface)] p-5 shadow-2xl">
             <p className="text-center text-3xl" aria-hidden="true">🎲</p>
@@ -845,6 +910,47 @@ export function App() {
                 <span className="text-[var(--dim)]">💭 心里藏着话，聊熟了才肯说…</span>
               )}
             </div>
+            <section aria-label={`${detail.name}的小传`} className="mt-3 rounded-2xl border border-[var(--gold)]/60 px-3 py-2.5">
+              <p className="text-sm font-bold">
+                📖 三章小传
+                <span className="ml-1.5 text-xs font-normal text-[var(--dim)]">
+                  {detail.storyUnlocked >= 3 ? `「${detail.story.title}」已挖完` : `已挖 ${detail.storyUnlocked}/3 章`}
+                </span>
+              </p>
+              <div className="mt-2 flex flex-col gap-2">
+                {STORY_CHAPTERS.map((chapter, i) => {
+                  const texts = [detail.story.origin, detail.story.knot, detail.story.wish];
+                  const unlocked = i < detail.storyUnlocked;
+                  return (
+                    <div key={chapter} className={`rounded-xl px-2.5 py-2 text-[13px] leading-snug ${unlocked ? "bg-[var(--surface-2)]" : "bg-black/[0.03] text-[var(--dim)] dark:bg-white/[0.04]"}`}>
+                      <span className="font-bold">{["一", "二", "三"][i]} · {chapter}</span>
+                      {unlocked ? (
+                        <span className="block">{texts[i]}</span>
+                      ) : (
+                        <span className="block">
+                          {i === 0 && `还没聊到${detail.gender === "f" ? "她" : "他"}的来历。花 1 个时段深挖。`}
+                          {i === 1 && `心结藏得深，信任到 58 才能挖（现在 ${detail.trust}）。挖开能解释雷区，配对时心结维度会被接住或戳中。`}
+                          {i === 2 && "愿望藏得最深：信任到 72，或介绍过一次、陪过心结事件后能挖。挖开后去对的场子约会成功率 +5。"}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {detail.storyUnlocked < 3 && (
+                <button
+                  type="button"
+                  disabled={busy || state.slots <= 0}
+                  onClick={() => act(() => api.digStory({ clientId: detail.id }))}
+                  className="mt-2.5 w-full rounded-full bg-[var(--gold)] py-2.5 text-sm font-black text-white shadow-sm disabled:opacity-45"
+                >
+                  📖 深挖「{STORY_CHAPTERS[detail.storyUnlocked]}」（1 时段）
+                </button>
+              )}
+              {state.slots <= 0 && detail.storyUnlocked < 3 && (
+                <p className="mt-1 text-center text-xs text-[var(--accent)]">时段用完啦，推进一天再挖</p>
+              )}
+            </section>
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
@@ -968,6 +1074,10 @@ function ClientCard({
           {" · "}
           {client.revealed.hobbies ? client.hobbies[0] : "爱好？"}
         </p>
+        <p className="mt-1 text-[11px] text-[var(--dim)]" aria-label={`小传已挖 ${client.storyUnlocked} 章`}>
+          📖 小传 {"●".repeat(client.storyUnlocked)}{"○".repeat(3 - client.storyUnlocked)}
+          {client.storyUnlocked >= 3 ? `「${client.story.title}」` : client.storyUnlocked >= 2 ? " · 心结已明" : ""}
+        </p>
         <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--dim)]">
           <span>耐心{client.patience}天</span>
           <Bar value={client.trust} color="var(--sage)" />
@@ -1014,7 +1124,8 @@ function PairDetail({
   const venueInfo = VENUES.find((v) => v.id === venue) ?? VENUES[0]!;
   const hideScore = pair.sameSex && !state.buddyDiscovered;
   const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
-  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus + fortuneBonus));
+  const wishBonus = Math.min(pair.wishVenues.filter((w) => w.venueId === venue).length * 5, 10);
+  const rate = Math.max(3, Math.min(98, pair.successRate + venueInfo.bonus + fortuneBonus + wishBonus));
   const comboNext = state.combo >= 1 ? Math.min(state.combo * 20, 100) : 0;
   const verdict = pair.sameSex
     ? pair.compat >= 70 ? "义气冲天，能结拜！" : "聊得来，火候未到"
@@ -1078,6 +1189,12 @@ function PairDetail({
             ))}
           </div>
           <p className="mt-1 text-center text-[11px] text-[var(--dim)]">{venueInfo.hint}</p>
+          {pair.wishVenues.length > 0 && (
+            <p className="mt-1 text-center text-[11px] font-bold text-[var(--gold)]">
+              📖 {pair.wishVenues.map((w) => `${w.name}的愿望在「${w.venueName}」`).join("；")}
+              {wishBonus ? ` · 愿望成真 +${wishBonus}%` : ""}
+            </p>
+          )}
         </div>
       )}
 
@@ -1091,7 +1208,7 @@ function PairDetail({
           ? hideScore
             ? "🧵 介绍认识（1 时段）"
             : `🍻 介绍结拜（1 时段 · 义气 ${pair.compat}${pair.compat >= 70 ? "，能成！" : "，需≥70"}）`
-          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}%${fortuneBonus ? " 含红线签+8" : ""} · 成了赚 🪙${pair.fee}${state.fortune?.kind === "wealth" ? "+财运签25%" : ""}${comboNext ? `+连击${comboNext}` : ""}）`}
+          : `❤️ 安排介绍（1 时段 · 成功率 ${rate}%${fortuneBonus ? " 含红线签+8" : ""}${wishBonus ? ` 含愿望+${wishBonus}` : ""} · 成了赚 🪙${pair.fee}${state.fortune?.kind === "wealth" ? "+财运签25%" : ""}${comboNext ? `+连击${comboNext}` : ""}）`}
       </button>
       {state.slots <= 0 && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">时段用完啦，先推进一天</p>}
       {state.coins < venueInfo.cost && <p className="mt-1.5 text-center text-xs text-[var(--accent)]">金币不够订{venueInfo.name}，换个免费场子</p>}

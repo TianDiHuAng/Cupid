@@ -2,6 +2,15 @@
 export type Gender = "f" | "m";
 export type ViewMode = "mini" | "side" | "wide";
 
+export interface ClientStory {
+  title: string;
+  origin: string;
+  knot: string;
+  wish: string;
+  knotDim: string;
+  wishVenue: string;
+}
+
 export interface Client {
   id: string;
   name: string;
@@ -24,6 +33,11 @@ export interface Client {
   failDim: string | null;
   arrivedDay: number;
   buddyDone: boolean;
+  story: ClientStory;
+  storyUnlocked: number;
+  hasStoryEvent: boolean;
+  storyEventDone: boolean;
+  storyAttempted: boolean;
 }
 
 export interface Couple {
@@ -38,6 +52,7 @@ export interface Couple {
   stage: number;
   status: "together" | "married" | "broken";
   fee: number;
+  storyLine: string;
 }
 
 export interface Buddy {
@@ -85,6 +100,23 @@ export interface Letter {
   bPortrait: string;
 }
 
+export interface StoryBookEntry {
+  id: string;
+  day: number;
+  name: string;
+  portrait: string;
+  chapter: string;
+  title: string;
+  text: string;
+}
+
+export interface StoryEvent {
+  clientId: string;
+  title: string;
+  body: string;
+  choices: { label: string; hint: string }[];
+}
+
 export interface GameState {
   version: number;
   day: number;
@@ -103,7 +135,7 @@ export interface GameState {
   buddyDiscovered: boolean;
   catPetsToday: number;
   catMood: number;
-  stats: { matched: number; failed: number; earned: number; chats: number; buddies: number };
+  stats: { matched: number; failed: number; earned: number; chats: number; buddies: number; stories: number };
   seq: number;
   fortune: Fortune | null;
   fortuneChoices: Fortune[] | null;
@@ -114,6 +146,8 @@ export interface GameState {
   bestCombo: number;
   letters: Letter[];
   tomorrow: { arrivals: number; vip: boolean } | null;
+  storyBook: StoryBookEntry[];
+  storyEvent: StoryEvent | null;
 }
 
 export interface PairInfo {
@@ -125,6 +159,7 @@ export interface PairInfo {
   reasons: { text: string; good: boolean }[];
   successRate: number;
   fee: number;
+  wishVenues: { name: string; venueId: string; venueName: string }[];
 }
 
 export interface ActionResult {
@@ -164,3 +199,10 @@ export const VENUES = [
 
 export const FOLLOWUP_DAYS = [30, 180, 365];
 export const FOLLOWUP_LABELS = ["满月", "半年", "一年"];
+
+export const STORY_CHAPTERS = ["来历", "心结", "愿望"];
+export const FOLLOWUP_DILEMMAS = [
+  "第一次大吵架：一个想冷静冷静，一个想立刻把话说清，僵住了。",
+  "一方收到异地的好机会，去还是留，两个人拿不定主意。",
+  "见家长和婚房的压力一起来了，甜蜜里掺着焦虑。",
+];

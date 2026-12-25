@@ -8,6 +8,15 @@
 export type Gender = "f" | "m";
 export type ViewMode = "mini" | "side" | "wide";
 
+export interface ClientStory {
+  title: string; // archetype title, e.g. 异乡打拼的人
+  origin: string; // 第一章 · 来历
+  knot: string; // 第二章 · 心结 (explains the secret / 雷区)
+  wish: string; // 第三章 · 愿望 (names the venue they dream of)
+  knotDim: string; // compatibility dimension the knot is sensitive to
+  wishVenue: string; // venue id that fulfils the wish (+success when known)
+}
+
 export interface Client {
   id: string;
   name: string;
@@ -30,6 +39,12 @@ export interface Client {
   failDim: string | null; // dimension they remember failing on
   arrivedDay: number;
   buddyDone: boolean;
+  // story pack (optional in old saves; normalizeState backfills)
+  story: ClientStory;
+  storyUnlocked: number; // chapters dug up: 0..3 （来历/心结/愿望）
+  hasStoryEvent: boolean; // some clients' knot surfaces as a choice event
+  storyEventDone: boolean;
+  storyAttempted: boolean; // has been introduced at least once (opens 愿望）
 }
 
 export interface Couple {
@@ -44,6 +59,7 @@ export interface Couple {
   stage: number; // follow-ups claimed: 0..3 (30/180/365 days)
   status: "together" | "married" | "broken";
   fee: number;
+  storyLine: string; // how their two backstories met (album + follow-ups)
 }
 
 export interface Buddy {
@@ -91,6 +107,23 @@ export interface Letter {
   bPortrait: string;
 }
 
+export interface StoryBookEntry {
+  id: string;
+  day: number;
+  name: string;
+  portrait: string;
+  chapter: string; // 来历 / 心结 / 愿望 / 牵线 / 回访
+  title: string;
+  text: string;
+}
+
+export interface StoryEvent {
+  clientId: string;
+  title: string;
+  body: string;
+  choices: { label: string; hint: string }[];
+}
+
 export interface LogEntry {
   day: number;
   text: string;
@@ -125,7 +158,9 @@ export interface GameState {
   bestCombo: number;
   letters: Letter[];
   tomorrow: { arrivals: number; vip: boolean } | null;
-  stats: { matched: number; failed: number; earned: number; chats: number; buddies: number };
+  storyBook: StoryBookEntry[];
+  storyEvent: StoryEvent | null;
+  stats: { matched: number; failed: number; earned: number; chats: number; buddies: number; stories: number };
   seq: number;
 }
 
@@ -138,6 +173,7 @@ export interface PairInfo {
   reasons: { text: string; good: boolean }[];
   successRate: number;
   fee: number;
+  wishVenues: { name: string; venueId: string; venueName: string }[]; // known wishes only
 }
 
 export interface ActionResult {
@@ -195,6 +231,190 @@ function hashStr(s: string): number {
   return h;
 }
 
+// ---------- backstories ----------
+// Every client carries a three-chapter 小传： 来历 (where they come from),
+// 心结 (the knot that explains their 雷区/真心话）, 愿望 (what they quietly
+// hope for, tied to a date venue). Templates slot in the client's real
+// job / hobby / personality / secret so the story stays self-consistent.
+
+interface StoryTemplate {
+  title: string;
+  knotDim: string;
+  matureOk?: boolean;
+  origin: string;
+  knot: string;
+  wish: string;
+  eventTitle: string;
+  eventBody: string;
+  mines: number[]; // indices into MINES that this knot plausibly causes
+  hearts: number[]; // indices into HEARTS
+}
+
+const STORY_TEMPLATES: StoryTemplate[] = [
+  {
+    title: "异乡打拼的人", knotDim: "性格", matureOk: true,
+    origin: "{name}是外地来的，做{job}这行已经好些年。出租屋的窗台上养着一盆绿植，是这座城市里最像「家」的东西；周末靠{hobby}给自己充电。",
+    knot: "一个人在异乡久了，什么事都习惯自己扛。不是不想依靠谁，是怕一开口就成了别人的负担。",
+    wish: "想找个能一起把日子过出烟火气的人，下班有人等，冰箱里有两个人份的菜。",
+    eventTitle: "房东要涨租", eventBody: "{name}刚收到房东涨租的消息，坐在店里发呆，说实在不行就搬去更远的地方——那样来店里就不方便了。",
+    mines: [2, 0], hearts: [5, 2],
+  },
+  {
+    title: "错过青梅竹马的人", knotDim: "缘分",
+    origin: "{name}（{job}）心里有个从小一起长大的人，毕业那年一个去了外地，话到嘴边又咽了回去。后来各自忙碌，只剩节日里一句客气的问候。",
+    knot: "总拿新人跟记忆里那个人比，比着比着就把人比没了。其实放不下的不是那个人，是没说出口的遗憾。",
+    wish: "想认真开始一次，不再把喜欢藏着掖着，遇到了就大大方方说出口。",
+    eventTitle: "老同学聚会", eventBody: "{name}收到老同学聚会邀请，那个人也会去。来店里问你：去，还是不去？",
+    mines: [3, 5], hearts: [4, 0],
+  },
+  {
+    title: "工作狂的软肋", knotDim: "爱好", matureOk: true,
+    origin: "{name}做{job}，是同事眼里出了名的拼命三郎，手机相册里全是工作截图。难得的休息，全给了{hobby}。",
+    knot: "忙成了习惯，也成了借口。怕停下来才发现，身边连个分享好消息的人都没有。",
+    wish: "想找个能把自己从工作里「捞」出来的人，周末一起虚度时光也不心慌。",
+    eventTitle: "项目上线前夜", eventBody: "{name}连续加班一周，顶着黑眼圈来店里，说再这样下去，相亲都要排进项目表里了。",
+    mines: [4, 0], hearts: [5, 1],
+  },
+  {
+    title: "照顾家人的人", knotDim: "条件", matureOk: true,
+    origin: "{name}（{job}）这几年一边工作一边照顾家里，自己的事一拖再拖。街坊都说这孩子孝顺，就是没人问过累不累。",
+    knot: "习惯了先顾所有人，最后才轮到自己。怕谈了恋爱，又多一份亏欠。",
+    wish: "想找个懂体谅的人，不用多轰烈，能分担一点、陪伴一点就好。",
+    eventTitle: "家人住院", eventBody: "{name}家里人住了院，医院和单位两头跑，还惦记着跟你道歉，说最近没法好好相亲了。",
+    mines: [0, 1], hearts: [0, 5],
+  },
+  {
+    title: "被前任伤过的人", knotDim: "性格",
+    origin: "{name}（{job}）上一段感情谈了很久，认真到把未来都规划好了，最后还是散了。分开后靠{hobby}慢慢把自己拼回来。",
+    knot: "不是不相信爱情，是怕重蹈覆辙。对方稍微冷淡一点，心里就开始打鼓。",
+    wish: "想要一份安安稳稳的感情，不用猜、不用试，喜欢就明明白白。",
+    eventTitle: "前任发来消息", eventBody: "{name}的前任突然发来消息说想聊聊。来店里坐了半天，问你：回，还是不回？",
+    mines: [3, 5], hearts: [0, 4],
+  },
+  {
+    title: "慢热社恐星人", knotDim: "性格",
+    origin: "{name}（{job}）是典型的慢热，熟人面前话多，陌生人面前能把天聊死。{personality}的外表下，其实观察力特别细。",
+    knot: "怕被嫌弃无趣，所以先把自己藏起来。相亲对这样的人来说，每次都是硬着头皮上场。",
+    wish: "想找个有耐心的人，愿意等自己慢慢打开话匣子，聊到打烊也不嫌烦。",
+    eventTitle: "相亲恐惧发作", eventBody: "{name}说一想到要和陌生人面对面就手心出汗，问你能不能先在店里「排练」一下。",
+    mines: [5, 1], hearts: [3, 5],
+  },
+  {
+    title: "向往远方的人", knotDim: "爱好",
+    origin: "{name}（{job}）的抽屉里有一张手绘地图，标满了想去的地方。{hobby}是日常，远方是念想，日子过得比同龄人野一点。",
+    knot: "怕被柴米油盐磨平了棱角，也怕自己的不安分吓跑想安稳的人。",
+    wish: "想找个能一起看世界的人，不一定说走就走，但心里得有同一片远方。",
+    eventTitle: "年假批下来了", eventBody: "{name}的年假批了，兴奋地来店里分享路线图，又有点失落：要是有人一起去就好了。",
+    mines: [2, 4], hearts: [5, 0],
+  },
+  {
+    title: "被店猫收编的人", knotDim: "缘分", matureOk: true,
+    origin: "{name}（{job}）第一次进店就被店猫缠上了，从此三天两头来「顺路」坐坐。{personality}的人，对小动物却一点抵抗力都没有。",
+    knot: "对人慢热，对猫毫无保留。说到底，是怕真心换不来真心。",
+    wish: "想找个同样心软的人，以后家里有猫、有热饭、有人等门。",
+    eventTitle: "捡到一只小猫", eventBody: "{name}在楼下捡到一只小奶猫，抱来店里问你：养，还是帮它找个家？",
+    mines: [1, 5], hearts: [3, 5],
+  },
+  {
+    title: "梦想没熄火的人", knotDim: "条件",
+    origin: "{name}现在做{job}，但心里一直有个没实现的梦，业余时间全扑在{hobby}和学习上。身边人劝过放弃，嘴上应着，心里没松口。",
+    knot: "怕另一半嫌自己不切实际，所以一谈到未来就先自我否定。",
+    wish: "想找个愿意听自己聊梦想的人，哪怕最后没成，也陪着试过。",
+    eventTitle: "梦想的机会来了", eventBody: "{name}等了很久的机会终于有了眉目，又怕投入太多影响生活，来店里想听听你的看法。",
+    mines: [4, 0], hearts: [4, 1],
+  },
+  {
+    title: "被催婚包围的人", knotDim: "年龄",
+    origin: "{name}（{job}）每次回家，饭桌话题绕不过「什么时候带一个回来」。亲戚介绍的相亲排成了队，越相越麻木。",
+    knot: "怕为了交差随便凑合，也怕辜负家人的期待。夹在中间，最难受。",
+    wish: "想自己选一次，选一个真心喜欢的人，理直气壮地带回家。",
+    eventTitle: "妈妈又安排了相亲", eventBody: "{name}的妈妈又安排了一场相亲，推不掉。来店里叹气：这日子什么时候是个头？",
+    mines: [0, 5], hearts: [0, 2],
+  },
+  {
+    title: "回到旧城的人", knotDim: "年龄", matureOk: true,
+    origin: "{name}（{job}）在大城市漂了几年，又回到了这座小城。老街还是老街，朋友却各奔东西，周末靠{hobby}打发时间。",
+    knot: "回来是想安定，可安定下来才发现，身边连个说话的人都少了。",
+    wish: "想在这座城里扎下根，和一个人把平淡日子过出滋味。",
+    eventTitle: "老朋友要离开了", eventBody: "{name}在本地最后一个老朋友也要搬去外地了，来店里坐着，说这座城越来越安静了。",
+    mines: [2, 0], hearts: [2, 0],
+  },
+  {
+    title: "重新出发的人", knotDim: "身高", matureOk: true,
+    origin: "{name}（{job}）前两年经历了低谷，靠{hobby}和咬牙坚持一点点爬出来。现在的{personality}，是摔过跤之后长出来的铠甲。",
+    knot: "怕别人看到自己狼狈的过去，所以总是先把最好的一面端出来，累得很。",
+    wish: "想找个能接住真实自己的人，开心一起笑，低落也不用躲。",
+    eventTitle: "低谷的纪念日", eventBody: "{name}说今天是某个「纪念日」，不想一个人待着，来店里坐坐，聊聊也好。",
+    mines: [5, 4], hearts: [1, 5],
+  },
+];
+
+const WISH_VENUE_CLAUSES: Record<string, string> = {
+  cafe: "最想和对的人在咖啡馆靠窗的位置，把话慢慢说完。",
+  park: "最想和对的人去公园野餐，躺在草地上看云，什么都不用赶。",
+  escape: "最想找个敢陪自己进密室的人，害怕的时候有人在身边壮胆。",
+  corner: "最想在相亲角的人来人往里，一眼认出那个对的人——自己选的，才算数。",
+};
+
+function fillStory(template: string, c: { name: string; job: string; hobby: string; personality: string }): string {
+  return template
+    .replaceAll("{name}", c.name)
+    .replaceAll("{job}", c.job)
+    .replaceAll("{hobby}", c.hobby)
+    .replaceAll("{personality}", c.personality);
+}
+
+function storyTemplateFor(name: string, job: string, age: number): StoryTemplate {
+  const pool = age >= 42 ? STORY_TEMPLATES.filter((t) => t.matureOk) : STORY_TEMPLATES;
+  return pool[hashStr(`${name}|${job}`) % pool.length] ?? STORY_TEMPLATES[0]!;
+}
+
+/** Secret chosen to match the client's backstory, so the knot explains it. */
+export function pickStorySecret(name: string, job: string, age: number, secretKind: "mine" | "heart"): string {
+  const tpl = storyTemplateFor(name, job, age);
+  const indices = secretKind === "mine" ? tpl.mines : tpl.hearts;
+  const list = secretKind === "mine" ? MINES : HEARTS;
+  const idx = indices[hashStr(`${name}|secret`) % indices.length] ?? 0;
+  return list[idx] ?? list[0]!;
+}
+
+export function makeStory(c: {
+  name: string; age: number; job: string; hobbies: string[]; personality: string;
+  secret: string; secretKind: "mine" | "heart";
+}): ClientStory {
+  const tpl = storyTemplateFor(c.name, c.job, c.age);
+  const slots = { name: c.name, job: c.job, hobby: c.hobbies[0] ?? "发呆", personality: c.personality };
+  const venueIds = ["cafe", "park", "escape", "cafe", "park", "corner"];
+  const wishVenue = venueIds[hashStr(`${c.name}|wish`) % venueIds.length] ?? "cafe";
+  const secretClause = c.secretKind === "mine"
+    ? `所以才有了那个雷区：${c.name}${c.secret}。`
+    : `所以心里一直藏着一句话：${c.name}${c.secret}。`;
+  return {
+    title: tpl.title,
+    origin: fillStory(tpl.origin, slots),
+    knot: `${fillStory(tpl.knot, slots)}${secretClause}`,
+    wish: `${fillStory(tpl.wish, slots)}${WISH_VENUE_CLAUSES[wishVenue] ?? ""}`,
+    knotDim: tpl.knotDim,
+    wishVenue,
+  };
+}
+
+function storyEventFor(c: Client): StoryEvent {
+  const tpl = STORY_TEMPLATES.find((t) => t.title === c.story.title) ?? STORY_TEMPLATES[0]!;
+  const slots = { name: c.name, job: c.job, hobby: c.hobbies[0] ?? "发呆", personality: c.personality };
+  return {
+    clientId: c.id,
+    title: `📖 ${c.name}的心结 · ${tpl.eventTitle}`,
+    body: fillStory(tpl.eventBody, slots),
+    choices: [
+      { label: "用心帮一把", hint: "花 40 金币请客开导，信任 +12，耐心 +3，口碑 +2" },
+      { label: "陪着聊聊", hint: "不花钱，信任 +6，耐心 +1" },
+    ],
+  };
+}
+
+export const STORY_CHAPTERS = ["来历", "心结", "愿望"];
+
 export function portraitPool(gender: Gender, age: number): string[] {
   if (age >= 42) return gender === "f" ? ["mf01", "mf02", "mf03", "mf04"] : ["mm01", "mm02", "mm03", "mm04"];
   // f11 is actually male art that slipped into the female set: it belongs
@@ -235,16 +455,19 @@ function makeClient(state: GameState, gender?: Gender): Client {
     if (!hobbies.includes(h)) hobbies.push(h);
   }
   const secretKind = Math.random() < 0.5 ? "mine" : "heart";
+  const job = pick(g === "f" ? JOBS_F : JOBS_M);
+  const personality = pick(PERSONALITIES);
+  const secret = pickStorySecret(name, job, age, secretKind);
   state.seq += 1;
   return {
     id: `c${state.seq}`,
     name,
     gender: g,
     age,
-    job: pick(g === "f" ? JOBS_F : JOBS_M),
+    job,
     income,
     height,
-    personality: pick(PERSONALITIES),
+    personality,
     hobbies,
     patience: ri(6, 14),
     trust: ri(45, 75),
@@ -257,12 +480,17 @@ function makeClient(state: GameState, gender?: Gender): Client {
       incomeMin: Math.round(income * rnd(0.5, 1.1)),
       heightMin: g === "f" ? ri(168, 182) : ri(155, 168),
     },
-    secret: pick(secretKind === "mine" ? MINES : HEARTS),
+    secret,
     secretKind,
     wingman: 0,
     failDim: null,
     arrivedDay: state.day,
     buddyDone: false,
+    story: makeStory({ name, age, job, hobbies, personality, secret, secretKind }),
+    storyUnlocked: 0,
+    hasStoryEvent: hashStr(`${name}|event`) % 5 < 3,
+    storyEventDone: false,
+    storyAttempted: false,
   };
 }
 
@@ -316,7 +544,13 @@ function addLetter(state: GameState, from: string, aPortrait: string, bPortrait:
   state.letters = state.letters.slice(0, 40);
 }
 
-/** Fill retention-pack defaults and self-heal old saves (incl. f11). */
+function addStoryBook(state: GameState, name: string, portrait: string, chapter: string, title: string, text: string): void {
+  state.seq += 1;
+  state.storyBook.unshift({ id: `s${state.seq}`, day: state.day, name, portrait, chapter, title, text });
+  state.storyBook = state.storyBook.slice(0, 80);
+}
+
+/** Fill retention/story-pack defaults and self-heal old saves (incl. f11). */
 export function normalizeState(state: GameState): boolean {
   let changed = false;
   const fill = <K extends keyof GameState>(key: K, value: GameState[K]) => {
@@ -331,6 +565,36 @@ export function normalizeState(state: GameState): boolean {
   fill("bestCombo", 0);
   fill("letters", []);
   fill("tomorrow", null);
+  fill("storyBook", []);
+  fill("storyEvent", null);
+  if (state.stats && state.stats.stories === undefined) { state.stats.stories = 0; changed = true; }
+  // story backfill: old clients get a 小传 built from their existing fields;
+  // chapters already earned by chatting (secret known) start unlocked.
+  for (const c of state.clients) {
+    if (!c.story) {
+      c.story = makeStory(c);
+      c.storyUnlocked = c.revealed?.secret ? 2 : c.revealed?.hobbies ? 1 : 0;
+      c.hasStoryEvent = hashStr(`${c.name}|event`) % 5 < 3;
+      c.storyEventDone = false;
+      c.storyAttempted = Boolean(c.failDim || c.buddyDone);
+      const chapters = [c.story.origin, c.story.knot, c.story.wish];
+      for (let i = 0; i < c.storyUnlocked; i++) {
+        addStoryBook(state, c.name, c.portrait, STORY_CHAPTERS[i] ?? "", c.story.title, chapters[i] ?? "");
+        state.stats.stories += 1;
+      }
+      changed = true;
+    }
+  }
+  for (const c of state.couples) {
+    if (!c.storyLine) {
+      c.storyLine = `${c.aName}和${c.bName}的故事，从这间小店的红线开始。`;
+      changed = true;
+    }
+  }
+  if (state.storyEvent && !state.clients.some((c) => c.id === state.storyEvent?.clientId)) {
+    state.storyEvent = null;
+    changed = true;
+  }
   if (!state.fortune && !state.fortuneChoices) { state.fortuneChoices = fortuneOptions(); changed = true; }
   if (!state.tomorrow) { state.tomorrow = planTomorrow(state); changed = true; }
   // f11 self-heal: young women wearing the male f11 portrait get a fresh
@@ -383,7 +647,9 @@ export function newGame(): GameState {
     bestCombo: 0,
     letters: [],
     tomorrow: null,
-    stats: { matched: 0, failed: 0, earned: 0, chats: 0, buddies: 0 },
+    storyBook: [],
+    storyEvent: null,
+    stats: { matched: 0, failed: 0, earned: 0, chats: 0, buddies: 0, stories: 0 },
     seq: 0,
   };
   for (let i = 0; i < 4; i++) state.clients.push(makeClient(state, "f"));
@@ -479,7 +745,31 @@ export function pairInfo(state: GameState, a: Client, b: Client): PairInfo {
       }
     }
   }
+  // 心结被接住 / 被戳中： only once the knot chapter is dug up does the
+  // matchmaker know which dimension this client is tender about.
+  if (!sameSex) {
+    for (const self of [a, b]) {
+      if (self.storyUnlocked >= 2) {
+        const dim = dims.find((d) => d.label === self.story.knotDim);
+        if (dim && dim.score >= 70) {
+          compat += 3;
+          reasons.push({ text: `${self.name}的心结在「${self.story.knotDim}」上，这次正好被接住（+3）`, good: true });
+        } else if (dim && dim.score < 45) {
+          compat -= 3;
+          reasons.push({ text: `正戳中${self.name}的心结「${self.story.knotDim}」（−3）`, good: false });
+        }
+      }
+    }
+  }
   compat = clamp(compat, 5, 99);
+
+  const wishVenues = [a, b]
+    .filter((c) => c.storyUnlocked >= 3)
+    .map((c) => ({
+      name: c.name,
+      venueId: c.story.wishVenue,
+      venueName: VENUES.find((v) => v.id === c.story.wishVenue)?.name ?? c.story.wishVenue,
+    }));
 
   if (sameSex) {
     // 义气契合：性格+爱好+缘分权重更高
@@ -495,6 +785,7 @@ export function pairInfo(state: GameState, a: Client, b: Client): PairInfo {
       reasons,
       successRate: chemistry >= 70 ? 100 : chemistry,
       fee: 30,
+      wishVenues,
     };
   }
 
@@ -502,8 +793,11 @@ export function pairInfo(state: GameState, a: Client, b: Client): PairInfo {
   const trustAvg = (a.trust + b.trust) / 2;
   const successRate = clamp(Math.round(compat * 0.95 + (trustAvg - 60) * 0.25 + wingman), 5, 97);
   const level = LEVELS[state.level] ?? LEVELS[0];
-  const fee = Math.round((60 + compat * 1.6 + (a.vip || b.vip ? 120 : 0)) * (level?.feeMul ?? 1));
-  return { aId: a.id, bId: b.id, sameSex, compat, dims, reasons: reasons.slice(0, 5), successRate, fee };
+  // 被理解的溢价： each fully-dug story （愿望 known) adds to the fee
+  const storyPremium = wishVenues.length * 15;
+  if (storyPremium) reasons.unshift({ text: `故事挖透了，介绍费含被理解的溢价 +${storyPremium}`, good: true });
+  const fee = Math.round((60 + compat * 1.6 + (a.vip || b.vip ? 120 : 0)) * (level?.feeMul ?? 1)) + storyPremium;
+  return { aId: a.id, bId: b.id, sameSex, compat, dims, reasons: reasons.slice(0, 6), successRate, fee, wishVenues };
 }
 
 export function allPairs(state: GameState): PairInfo[] {
@@ -582,7 +876,10 @@ export function talkClient(state: GameState, clientId: string): ActionResult {
   const next = order.find((k) => !client.revealed[k]);
   if (!next) {
     client.patience += 1;
-    return result("talk", `和${client.name}聊了聊`, "底细都摸清了，耐心 +1，信任也涨了。", "good");
+    const storyHint = client.storyUnlocked < 3
+      ? `底细摸清了，但小传还剩 ${3 - client.storyUnlocked} 章，去档案里深挖故事吧。`
+      : "底细和小传都摸清了。";
+    return result("talk", `和${client.name}聊了聊`, `${storyHint}耐心 +1，信任也涨了。`, "good");
   }
   client.revealed[next] = true;
   const lines: Record<keyof Client["revealed"], string> = {
@@ -601,6 +898,94 @@ export function talkClient(state: GameState, clientId: string): ActionResult {
   return res;
 }
 
+/** Gate for the next story chapter; returns a hint when still locked. */
+export function storyGateHint(client: Client): string | null {
+  if (client.storyUnlocked >= 3) return "三章小传已经挖完啦。";
+  if (client.storyUnlocked === 1 && client.trust < 58) {
+    return `心结还没到能说的时候（信任 ${client.trust}/58），先聊天打听把信任聊上去。`;
+  }
+  if (
+    client.storyUnlocked === 2 &&
+    client.trust < 72 && !client.storyAttempted && !client.storyEventDone
+  ) {
+    return `愿望藏得更深（信任 ${client.trust}/72），多聊聊，或先介绍一次、陪过心结事件再来。`;
+  }
+  return null;
+}
+
+export function digStory(state: GameState, clientId: string): ActionResult {
+  const client = state.clients.find((c) => c.id === clientId);
+  if (!client) return result("noop", "这位客户已经不在店里了", "", "bad");
+  if (client.storyUnlocked >= 3) return result("noop", "小传已经挖完啦", `${client.name}的三章故事都在故事册里。`, "info");
+  const hint = storyGateHint(client);
+  if (hint) return result("noop", "还挖不动这一章", hint, "info");
+  if (!spendSlot(state)) return result("noop", "今天的时段用完啦", "推进到明天再慢慢聊吧。", "bad");
+  const chapterIdx = client.storyUnlocked;
+  const chapter = STORY_CHAPTERS[chapterIdx] ?? "";
+  const chapters = [client.story.origin, client.story.knot, client.story.wish];
+  const text = chapters[chapterIdx] ?? "";
+  client.storyUnlocked += 1;
+  state.stats.stories += 1;
+  const trustGain = 4 * (state.fortune?.kind === "people" ? 2 : 1);
+  client.trust = clamp(client.trust + trustGain, 0, 100);
+  addStoryBook(state, client.name, client.portrait, chapter, client.story.title, text);
+  let extra = "";
+  if (chapterIdx === 1) {
+    // 心结 explains the secret: it is revealed, and being understood
+    // buys patience. Some knots then surface as a choice event.
+    client.revealed.secret = true;
+    client.patience = Math.min(16, client.patience + 2);
+    extra = "被理解了，耐心 +2；配对时心结维度会被接住或戳中，看你怎么选人。";
+    if (client.hasStoryEvent && !client.storyEventDone && !state.storyEvent) {
+      state.storyEvent = storyEventFor(client);
+      extra += "聊着聊着，心结的事浮上来了——有个抉择等你拿主意。";
+    }
+  }
+  if (chapterIdx === 2) {
+    const venueName = VENUES.find((v) => v.id === client.story.wishVenue)?.name ?? "";
+    extra = `约会去「${venueName}」正合心愿，成功率 +5；介绍费也含被理解的溢价。`;
+  }
+  log(state, `挖到${client.name}的小传·${chapter}「${client.story.title}」`, "good");
+  const res = result("story", `📖 ${client.name} · ${chapter}「${client.story.title}」`, `${text}${extra ? `\n${extra}` : ""}`, "good");
+  res.aPortrait = client.portrait;
+  res.aName = client.name;
+  return res;
+}
+
+export function resolveStoryEvent(state: GameState, choiceIndex: number): ActionResult {
+  const event = state.storyEvent;
+  if (!event) return result("noop", "没有待处理的心结事件", "", "info");
+  const client = state.clients.find((c) => c.id === event.clientId);
+  if (!client) {
+    state.storyEvent = null;
+    return result("noop", "这位客户已经离开小店了", "", "info");
+  }
+  if (choiceIndex === 0 && state.coins < 40) {
+    return result("noop", "金币不够用心帮一把", "需要 40 金币，或者选「陪着聊聊」。", "bad");
+  }
+  state.storyEvent = null;
+  client.storyEventDone = true;
+  state.actedToday = true;
+  if (choiceIndex === 0) {
+    state.coins -= 40;
+    client.trust = clamp(client.trust + 12, 0, 100);
+    client.patience = Math.min(16, client.patience + 3);
+    state.reputation = clamp(state.reputation + 2, 0, 999);
+    log(state, `陪${client.name}过了心结那一关，花 40 金币，信任大涨`, "good");
+    const res = result("story-event", "心结松动了", `你请${client.name}吃了顿好的，把话说开了。信任 +12，耐心 +3，口碑 +2。愿望那一章，现在挖得动了。`, "good", -40, 2);
+    res.aPortrait = client.portrait;
+    res.aName = client.name;
+    return res;
+  }
+  client.trust = clamp(client.trust + 6, 0, 100);
+  client.patience = Math.min(16, client.patience + 1);
+  log(state, `陪${client.name}聊了聊心结，信任 +6`, "good");
+  const res = result("story-event", "陪着聊聊", `你陪${client.name}在店里坐了很久，没给大道理，就听着。信任 +6，耐心 +1。愿望那一章，现在挖得动了。`, "good");
+  res.aPortrait = client.portrait;
+  res.aName = client.name;
+  return res;
+}
+
 export function introduce(state: GameState, aId: string, bId: string, venueId: string): ActionResult {
   const a = state.clients.find((c) => c.id === aId);
   const b = state.clients.find((c) => c.id === bId);
@@ -610,6 +995,8 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
   if (state.coins < venue.cost) return result("noop", "金币不够订这个场子", `需要 ${venue.cost} 金币。`, "bad");
   if (!spendSlot(state)) return result("noop", "今天的时段用完啦", "推进到明天再介绍吧。", "bad");
   state.coins -= venue.cost;
+  a.storyAttempted = true;
+  b.storyAttempted = true;
   const info = pairInfo(state, a, b);
   const faces = { aPortrait: a.portrait, bPortrait: b.portrait, aName: a.name, bName: b.name };
 
@@ -641,7 +1028,9 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
   }
 
   const fortuneBonus = state.fortune?.kind === "thread" ? 8 : 0;
-  const rate = clamp(info.successRate + venue.bonus + fortuneBonus, 3, 98);
+  // 愿望成真： each known wish fulfilled by this venue adds +5 (cap +10)
+  const wishBonus = Math.min(info.wishVenues.filter((w) => w.venueId === venue.id).length * 5, 10);
+  const rate = clamp(info.successRate + venue.bonus + fortuneBonus + wishBonus, 3, 98);
   const roll = Math.random() * 100;
   if (roll < rate) {
     state.combo += 1;
@@ -656,18 +1045,24 @@ export function introduce(state: GameState, aId: string, bId: string, venueId: s
     state.stats.earned += totalFee;
     bumpGoal(state, "match", 1);
     bumpGoal(state, "earn", totalFee);
+    const storyLine = `「${a.story.title}」${a.name}，遇上「${b.story.title}」${b.name}——两个人的心结，恰好被对方接住。`;
     state.seq += 1;
     state.couples.unshift({
       id: `p${state.seq}`, aName: a.name, bName: b.name,
       aPortrait: a.portrait, bPortrait: b.portrait,
       compat: info.compat, bond: info.compat, startDay: state.day,
-      stage: 0, status: "together", fee: info.fee,
+      stage: 0, status: "together", fee: info.fee, storyLine,
     });
     state.clients = state.clients.filter((c) => c.id !== a.id && c.id !== b.id);
+    if (state.storyEvent && (state.storyEvent.clientId === a.id || state.storyEvent.clientId === b.id)) {
+      state.storyEvent = null;
+    }
     addLetter(state, `${a.name} & ${b.name}`, a.portrait, b.portrait);
+    addStoryBook(state, `${a.name} × ${b.name}`, a.portrait, "牵线", storyLine, `${a.name}和${b.name}在${venue.name}看对眼。${storyLine}满月、半年、一年，他们的故事还会续写。`);
     const bonusNote = [
       comboBonus ? `连击 ×${state.combo} 奖励 +${comboBonus}` : state.combo >= 2 ? "" : "再连成一对有连击奖励",
       wealthBonus ? `财运签 +${wealthBonus}` : "",
+      wishBonus ? `愿望成真 +${wishBonus}%` : "",
     ].filter(Boolean).join("，");
     log(state, `${a.name} ❤ ${b.name} 在${venue.name}看对眼啦！介绍费 +${totalFee} 金币，口碑 +${repGain}${state.combo >= 2 ? `，连击 ×${state.combo}` : ""}`, "good");
     return { ...result("match", state.combo >= 2 ? `牵线成功 · 连击 ×${state.combo}！` : "牵线成功！", `${a.name}和${b.name}在${venue.name}聊得火热，当场交换了联系方式。介绍费 +${totalFee} 金币${bonusNote ? `（${bonusNote}）` : ""}，口碑 +${repGain}。感谢信已收进情侣相册，满月、半年、一年记得回访。`, "good", totalFee - venue.cost, repGain), ...faces };
@@ -696,36 +1091,64 @@ export function dueFollowup(state: GameState, startDay: number, stage: number): 
   return due !== undefined && state.day - startDay >= due;
 }
 
-export function claimFollowup(state: GameState, coupleId: string): ActionResult {
+const FOLLOWUP_DILEMMAS = [
+  "第一次大吵架：一个想冷静冷静，一个想立刻把话说清，僵住了。",
+  "一方收到异地的好机会，去还是留，两个人拿不定主意。",
+  "见家长和婚房的压力一起来了，甜蜜里掺着焦虑。",
+];
+
+export function claimFollowup(state: GameState, coupleId: string, choiceIndex = 1): ActionResult {
   const couple = state.couples.find((c) => c.id === coupleId);
   if (!couple || couple.status === "broken") return result("noop", "这对已经不在档案里了", "", "bad");
   if (!dueFollowup(state, couple.startDay, couple.stage)) return result("noop", "还没到回访时间", "", "info");
   const label = FOLLOWUP_LABELS[couple.stage] ?? "回访";
-  const breakChance = clamp(38 - couple.bond * 0.35, 4, 40);
+  const dilemma = FOLLOWUP_DILEMMAS[couple.stage] ?? "";
+  // story choice: 0 = 用心帮忙 (花 50 金币，分手风险大降，红包更厚）
+  //               1 = 送祝福不干预 (正常风险，尊重边界口碑 +1)
+  const help = choiceIndex === 0;
+  if (help && state.coins < 50) {
+    return result("noop", "金币不够用心帮忙", "需要 50 金币，或者选「送祝福不干预」。", "bad");
+  }
+  if (help) state.coins -= 50;
+  state.actedToday = true;
+  let breakChance = clamp(38 - couple.bond * 0.35, 4, 40);
+  if (help) breakChance *= 0.45;
   couple.stage += 1;
   if (Math.random() * 100 < breakChance) {
     couple.status = "broken";
     const refund = Math.min(state.coins, Math.round(couple.fee * 0.4));
     state.coins -= refund;
     state.reputation = clamp(state.reputation - 5, 0, 999);
+    addStoryBook(state, `${couple.aName} × ${couple.bName}`, couple.aPortrait, "回访", `${label} · 故事的岔路`, `${dilemma}${help ? "你用心帮了忙，还是没能留住。" : "你送了祝福没有干预，他们还是走散了。"}${couple.storyLine}`);
     log(state, `${couple.aName}和${couple.bName}${label}回访：已经分手了，退费 ${refund} 金币，口碑 −5`, "bad");
-    return result("followup-bad", `${label}回访：分手了`, `${couple.aName}和${couple.bName}没能走下去。按规矩退费 ${refund} 金币，口碑 −5。`, "bad", -refund, -5);
+    const res = result("followup-bad", `${label}回访：分手了`, `${dilemma}${help ? "你请他们来店里喝茶调解，还是没能留住。" : "你送了祝福、没有干预，他们还是走散了。"}按规矩退费 ${refund} 金币，口碑 −5。故事收进了故事册。`, "bad", -refund - (help ? 50 : 0), -5);
+    res.aPortrait = couple.aPortrait;
+    res.bPortrait = couple.bPortrait;
+    res.aName = couple.aName;
+    res.bName = couple.bName;
+    return res;
   }
   const stageIdx = couple.stage - 1;
-  const payout = [80, 200, 500][stageIdx] ?? 80;
-  const repGain = [3, 5, 10][stageIdx] ?? 3;
+  const basePayout = [80, 200, 500][stageIdx] ?? 80;
+  const payout = help ? Math.round(basePayout * 1.4) : basePayout;
+  const repGain = ([3, 5, 10][stageIdx] ?? 3) + (help ? 0 : 1);
+  couple.bond = clamp(couple.bond + (help ? 6 : 3), 0, 100);
   state.coins += payout;
   state.reputation = clamp(state.reputation + repGain, 0, 999);
   bumpGoal(state, "earn", payout);
-  let body = `${couple.aName}和${couple.bName}感情稳定，送来锦旗和红包 +${payout} 金币，口碑 +${repGain}。`;
+  const choiceNote = help
+    ? "你请他们来店里坐坐、帮着出主意，这一关算是过去了。"
+    : "你送了祝福、没有干预，他们自己把这一关过了，感情更稳了。";
+  let body = `${dilemma}${choiceNote}${couple.aName}和${couple.bName}送来锦旗和红包 +${payout} 金币${help ? "（含用心帮忙的谢礼）" : ""}，口碑 +${repGain}。`;
   if (stageIdx === 2) {
     couple.status = "married";
-    body = `${couple.aName}和${couple.bName}领证啦！喜糖红包 +${payout} 金币，口碑 +${repGain}。月老殿的招牌又亮了一分。`;
+    body = `${dilemma}${choiceNote}${couple.aName}和${couple.bName}领证啦！喜糖红包 +${payout} 金币，口碑 +${repGain}。月老殿的招牌又亮了一分。`;
   }
   addLetter(state, `${couple.aName} & ${couple.bName}`, couple.aPortrait, couple.bPortrait,
-    stageIdx === 2 ? "我们领证啦！喜糖随后就到，谢谢红娘把我们牵到一起。" : `${label}啦，感情越来越好，谢谢你当初的介绍。`);
+    stageIdx === 2 ? "我们领证啦！喜糖随后就到，谢谢红娘把我们牵到一起。" : `${label}啦。${help ? "谢谢你那天帮我们把话说开。" : "谢谢你信任我们自己处理，我们更好啦。"}`);
+  addStoryBook(state, `${couple.aName} × ${couple.bName}`, couple.aPortrait, "回访", `${label} · 故事续写`, `${dilemma}${choiceNote}${couple.storyLine}`);
   log(state, `${couple.aName} ❤ ${couple.bName} ${label}回访圆满，红包 +${payout} 金币`, "good");
-  const res = result("followup", `${label}回访圆满`, body, "good", payout, repGain);
+  const res = result("followup", `${label}回访圆满`, body, "good", payout - (help ? 50 : 0), repGain);
   res.aPortrait = couple.aPortrait;
   res.bPortrait = couple.bPortrait;
   res.aName = couple.aName;
@@ -928,6 +1351,9 @@ export function advanceDay(state: GameState, days: number): ActionResult {
       state.reputation = clamp(state.reputation - 2, 0, 999);
     }
     state.clients = state.clients.filter((c) => c.patience > 1);
+    if (state.storyEvent && !state.clients.some((c) => c.id === state.storyEvent?.clientId)) {
+      state.storyEvent = null;
+    }
     for (const c of state.clients) c.patience -= 1;
     // weekly rent
     if (state.day % 7 === 0) {
@@ -982,6 +1408,7 @@ export function todoCount(state: GameState): number {
   n += state.buddies.filter((b) => b.status !== "drifted" && dueFollowup(state, b.startDay, b.stage)).length;
   n += state.clients.filter((c) => c.patience <= 2).length;
   if (state.event) n += 1;
+  if (state.storyEvent) n += 1;
   if (state.goalChoices) n += 1;
   if (state.fortuneChoices) n += 1;
   // follow-ups due tomorrow also light the dot, so you come back for them

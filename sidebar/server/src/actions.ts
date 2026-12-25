@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import * as schema from "./schema";
 import {
   advanceDay, allPairs, chooseFortune, chooseGoal, claimBuddyFollowup, claimFollowup,
-  introduce, newGame, normalizeState, petCat, resolveEvent, talkClient, todoCount, upgrade,
+  digStory, introduce, newGame, normalizeState, petCat, resolveEvent, resolveStoryEvent,
+  talkClient, todoCount, upgrade,
   type ActionResult, type GameState, type ViewMode,
 } from "./game";
 
@@ -103,11 +104,23 @@ export const Actions = {
     response: envelopeSchema,
     handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => advanceDay(s, args.days)),
   }),
-  claimFollowup: defineAction({
-    description: "领取情侣满月/半年/一年回访：感情稳定得红包口碑，分手则退费扣口碑。",
-    request: z.object({ coupleId: z.string().min(1) }),
+  digStory: defineAction({
+    description: "花 1 个时段深挖一位客户的三章小传（来历→心结→愿望，分章解锁有信任门槛），心结解释雷区、愿望影响约会加成，章节收进故事册。",
+    request: z.object({ clientId: z.string().min(1) }),
     response: envelopeSchema,
-    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => claimFollowup(s, args.coupleId)),
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => digStory(s, args.clientId)),
+  }),
+  resolveStoryEvent: defineAction({
+    description: "处理客户心结事件的二选一抉择：用心帮一把花金币涨信任耐心，或陪着聊聊。",
+    request: z.object({ choiceIndex: z.number().int().min(0).max(1) }),
+    response: envelopeSchema,
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => resolveStoryEvent(s, args.choiceIndex)),
+  }),
+  claimFollowup: defineAction({
+    description: "情侣满月/半年/一年回访故事抉择：choiceIndex 0 用心帮忙（花50金币，分手风险大降、红包更厚），1 送祝福不干预；结局收进故事册。",
+    request: z.object({ coupleId: z.string().min(1), choiceIndex: z.number().int().min(0).max(1).optional() }),
+    response: envelopeSchema,
+    handler: async (ctx, args): Promise<Envelope> => mutate(ctx, (s) => claimFollowup(s, args.coupleId, args.choiceIndex ?? 1)),
   }),
   claimBuddyFollowup: defineAction({
     description: "领取铁哥们/铁姐们满月/半年/一年回访奖励。",
